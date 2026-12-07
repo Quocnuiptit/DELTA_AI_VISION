@@ -1,0 +1,9 @@
+# Install PyTorch and TorchVision separately for this machine's CPU/CUDA setup.
+rfdetr==1.12.1
+opencv-python
+numpy
+supervision
+scipy
+matplotlib
+pandas
+pyserial

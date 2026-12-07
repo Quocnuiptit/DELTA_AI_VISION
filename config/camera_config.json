@@ -1,0 +1,9 @@
+{
+  "camera_index": 0,
+  "requested_width": 1920,
+  "requested_height": 1080,
+  "requested_fps": 30,
+  "backend": "DSHOW",
+  "fourcc": "MJPG",
+  "strict_resolution": false
+}

@@ -1,0 +1,11 @@
+{
+  "type": "camera_position",
+  "camera_mm": [
+    -253.5,
+    -116.0,
+    407.0
+  ],
+  "note": "measured by hand (tape)",
+  "measured_at": "2026-12-03T22:01:34",
+  "_doc": "X, Y = robot coordinates of the foot of the perpendicular from the lens to the plate plane; H = lens height above the plate surface (mm)."
+}
