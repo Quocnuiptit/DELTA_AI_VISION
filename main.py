@@ -142,7 +142,7 @@ class AiWorker(QThread):
                 session = self.ai.session
                 roi = session.manager.roi if session is not None else None
                 goc = session.transform.robot_to_pixel(0.0, 0.0) if roi is not None else None
-                self.camera_preview = CameraPreview(self.ai.camera, roi, goc)
+                self.camera_preview = CameraPreview(self.ai.camera, roi, goc, getattr(self.ai, "exclusion", None))
                 self.ai.camera = self.camera_preview
             self.san_sang.emit()
             trang_thai_cu = hieu_chuan_cu = None
