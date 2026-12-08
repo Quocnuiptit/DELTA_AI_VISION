@@ -55,6 +55,14 @@ class RobotSession:
     _grid: list | None = None
     _grid_size: tuple | None = None
 
+    def reload_calibration(self, calibration_path: Any, intrinsics_path: Any = None) -> str:
+        """Use a new calibration file (after a check / fix) everywhere; returns its status message."""
+        self.transform = CoordinateTransform.from_files(calibration_path, intrinsics_path)
+        self.manager.transform = self.transform
+        self._grid = None
+        self._grid_size = None
+        return self.transform.message()
+
     def grid_lines(self, frame_size: tuple[int, int]) -> list[np.ndarray]:
         """Robot mm grid projected into the image (cached), for visual verification."""
         if self.transform.status(frame_size) != OK:

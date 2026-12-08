@@ -204,6 +204,64 @@ class DryRunWorkflowTests(Harness):
         self.assertEqual(self.mgr.targets[1]["wire"], "VUONG 50 10")
 
 
+class FastCycleTests(Harness):
+    """Serial replies read every frame; verification judged only on frames captured after DONE."""
+
+    def start_job(self, **cfg):
+        from src.robot_communication import ProtocolConfig
+        proto = ProtocolConfig(command_template="{class_word} {pick_x:g} {pick_y:g}",
+                               class_words={"square": "VUONG"}, ack_pattern=r"^ACK VUONG",
+                               done_pattern=r"^DONE\b", ack_timeout_s=2.0, done_timeout_s=20.0)
+        link = SerialLink("COMX", 115200, proto, serial_factory=FakeSerial).open()
+        geometry = RobotGeometry(workspace_polygon=[[-200, -150], [200, -150], [200, 150], [-200, 150]],
+                                 max_check_error_mm=3.0, dry_run=False, product_height_mm=0.0)
+        self.build(link=link, transform=raw_pixel_transform(), geometry=geometry,
+                   cfg=make_cfg(verify_settle_s=0.5, verify_window_s=1.0, verify_min_hits=2, **cfg),
+                   ack_timeout_s=2.0, done_timeout_s=20.0)
+        self.settle([det(1, 1160, 580)])
+        self.mgr.request_pick()
+        self.step([det(1, 1160, 580)])
+        self.assertEqual(link._ser.written[-1], b"VUONG 50 10\n")
+        return link
+
+    def test_ack_and_done_are_seen_between_inferences(self):
+        link = self.start_job()
+        link._ser.rx = b"ACK VUONG\rDONE\r"
+        self.mgr.poll_link(self.t + 0.03)                 # display-rate poll, no new inference
+        job = self.mgr.jobs[0]
+        self.assertEqual(job.state, "VERIFYING")
+        self.assertAlmostEqual(job.done_at, self.t + 0.03)
+
+    def test_frames_captured_before_done_never_count(self):
+        link = self.start_job()
+        link._ser.rx = b"ACK VUONG\rDONE\r"
+        self.mgr.poll_link(self.t)
+        done = self.mgr.jobs[0].done_at
+        # Late results of OLD frames (product still visible) arrive after DONE: ignored.
+        for k in range(4):
+            tracks = self.tracker.update([det(1, 1160, 580)], timestamp=done + 0.6 + 0.1 * k)
+            self.mgr.update(done + 0.6 + 0.1 * k, tracks, self.tracker.last_stats, SIZE, frame_time=done - 0.1)
+        self.assertEqual(self.mgr.jobs[0].presence_hits, 0)
+        # Fresh frames: the spot is empty -> PICKED.
+        for k in range(6):
+            t = done + 0.6 + 0.3 * k
+            tracks = self.tracker.update([], timestamp=t)
+            self.mgr.update(t, tracks, self.tracker.last_stats, SIZE, frame_time=t)
+        self.assertEqual(self.mgr.jobs[0].state, PICKED)
+
+    def test_too_few_frames_means_timeout_not_picked(self):
+        link = self.start_job()
+        link._ser.rx = b"ACK VUONG\rDONE\r"
+        self.mgr.poll_link(self.t)
+        done = self.mgr.jobs[0].done_at
+        tracks = self.tracker.update([], timestamp=done + 0.7)
+        self.mgr.update(done + 0.7, tracks, self.tracker.last_stats, SIZE, frame_time=done + 0.7)
+        tracks = self.tracker.update([], timestamp=done + 5.0)    # AI stalled, window long over
+        self.mgr.update(done + 5.0, tracks, self.tracker.last_stats, SIZE, frame_time=done + 5.0)
+        self.assertEqual(self.mgr.jobs[0].state, TIMEOUT)
+        self.assertTrue(self.mgr.paused)
+
+
 class RealRobotGateTests(Harness):
     def serial(self):
         return SerialLink("COMX", 9600, FIXTURE, serial_factory=FakeSerial).open()

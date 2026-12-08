@@ -1,5 +1,5 @@
 {
-  "min_lock_age_s": 1.0,
+  "min_lock_age_s": 0.5,
   "max_stale_s": 1.0,
   "min_lock_confidence": 0.5,
   "allow_uncertain_class": false,
@@ -7,11 +7,11 @@
   "require_roi": true,
   "roi_path": "config/workspace_roi.json",
   "min_neighbor_distance_px": 0.0,
-  "scene_stable_s": 2.0,
+  "scene_stable_s": 1.0,
   "exclusion_radius_px": 60.0,
   "post_pick_exclusion_s": 10.0,
-  "verify_settle_s": 1.0,
-  "verify_window_s": 2.0,
+  "verify_settle_s": 0.5,
+  "verify_window_s": 1.2,
   "verify_radius_px": 40.0,
   "verify_min_hits": 2,
   "max_auto_attempts": 1,
@@ -21,6 +21,7 @@
 
   "_doc": {
     "note": "Quy tac chon va xac nhan lenh gap (Task 5). Don vi pixel/giay; KHONG chua toa do robot. Gia tri ban dau, can tinh chinh tren phan cung.",
+    "tuning_2026_12_07": "Rut ngan theo log gap that (robot chay ~3-4.5 s, PC cho them ~6 s): min_lock_age 1.0->0.5, scene_stable 2.0->1.0, verify_settle 1.0->0.5, verify_window 2.0->1.2. Xac nhan chi tinh anh chup SAU DONE+settle va can it nhat verify_min_hits anh; neu AI cham thi cua so tu keo dai (toi da 3x), khong bao gio ket luan 'da gap' khi chua nhin du.",
     "min_lock_age_s": "San pham phai LOCKED (hoac vua cap nhat toa do khoa) it nhat bay nhieu giay moi duoc chon.",
     "max_stale_s": "San pham phai duoc model thay trong khoang nay (giay); khong dung toa do khoa da loi thoi.",
     "min_lock_confidence": "Confidence trung binh luc khoa toi thieu.",

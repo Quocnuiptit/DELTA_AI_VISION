@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import threading
 from datetime import datetime
 from pathlib import Path
 from time import perf_counter
@@ -20,6 +21,8 @@ import cv2
 import numpy as np
 
 try:
+    from .calib_check import (CHECK_BLOCK, CHECK_FIX, CHECK_OK, CheckReport, CheckSettings, apply_fix,
+                              check_mapping, load_reference)
     from .camera import CameraConfig, USBCamera
     from .centroid import add_centroids
     from .detector import ProductDetector
@@ -31,6 +34,8 @@ try:
     from .frame_pipeline import InferenceWorker, LatestFrameGrabber
     from .visualizer import Visualizer
 except ImportError:  # Support `python src/main.py` as well as `python -m src.main`.
+    from calib_check import (CHECK_BLOCK, CHECK_FIX, CHECK_OK, CheckReport, CheckSettings, apply_fix,
+                             check_mapping, load_reference)
     from camera import CameraConfig, USBCamera
     from centroid import add_centroids
     from detector import ProductDetector
@@ -90,6 +95,97 @@ def _log_tracks(writer: Any, t: float, index: int, inference_ms: float, postproc
         })
 
 
+class CalibrationChecker:
+    """Runs calib_check.check_mapping in a background thread (~1 s) and gates picking."""
+
+    START_DELAY_S = 1.5      # let auto-exposure settle before the start-up check
+
+    def __init__(self, session: Any, calibration_path: Path, points_path: Path, settings: CheckSettings) -> None:
+        self.session = session
+        self.calibration_path = calibration_path
+        self.points_path = points_path
+        self.settings = settings
+        self.report: CheckReport | None = None
+        self.report_time = 0.0
+        self.frame: Any = None
+        self._thread: threading.Thread | None = None
+        self.session.manager.calibration_gate = "calibration check pending"
+
+    @property
+    def busy(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    def start(self, frame: Any) -> None:
+        if self.busy:
+            return
+        self.frame = frame
+        self.session.manager.calibration_gate = "calibration check running"
+        transform = self.session.transform
+        reference = load_reference(self.points_path)
+        print("[calib] checking the pixel -> robot mapping on the plate marks ...")
+
+        def run() -> None:
+            try:
+                report = check_mapping(frame, transform, reference, self.settings)
+            except Exception as exc:  # never let the check crash the app
+                report = CheckReport(CHECK_BLOCK, f"check failed: {exc!r}")
+            self.report, self.report_time = report, perf_counter()
+
+        self._thread = threading.Thread(target=run, name="calib-check", daemon=True)
+        self._thread.start()
+
+    def poll(self) -> None:
+        """Main thread: apply a finished report to the pick gate (once)."""
+        if self.busy or self.report is None or self._thread is None:
+            return
+        self._thread = None
+        r = self.report
+        gate = None if r.status == CHECK_OK else (
+            "camera moved: press Y to apply the re-fit (K = check again)" if r.status == CHECK_FIX
+            else f"calibration check failed: {r.message}")
+        self.session.manager.calibration_gate = gate
+        print(f"[calib] {r.status}: {r.message}")
+
+    def apply(self) -> None:
+        r = self.report
+        if r is None or r.status != CHECK_FIX or self.busy:
+            print("[calib] nothing to apply (press K to check first)")
+            return
+        backup = apply_fix(r, self.calibration_path, self.points_path, self.frame)
+        message = self.session.reload_calibration(self.calibration_path)
+        self.session.manager.calibration_gate = None
+        print(f"[calib] new calibration applied ({message}); old files in {backup}")
+        self.report = CheckReport(CHECK_OK, f"re-fit applied: {message}", r.n_found, r.n_compared,
+                                  drift_mm={}, pixels=r.pixels, image_size=r.image_size)
+        self.report_time = perf_counter()
+
+    def draw(self, view: Any) -> None:
+        """Marks coloured by drift for 15 s after a check, plus a status banner."""
+        r = self.report
+        if r is None and not self.busy:
+            return
+        h = view.shape[0]
+        if self.busy:
+            text, color = "CALIBRATION CHECK running ...", (0, 200, 255)
+        else:
+            color = {CHECK_OK: (0, 200, 0), CHECK_FIX: (0, 200, 255)}.get(r.status, (0, 0, 255))
+            text = f"CALIBRATION {r.status}: {r.message}"
+            if perf_counter() - self.report_time < 15.0:
+                for name, (u, v) in r.pixels.items():
+                    d = r.drift_mm.get(name)
+                    c = (0, 200, 0) if d is not None and d <= self.settings.ok_mm else (
+                        (0, 200, 255) if d is not None else (200, 200, 200))
+                    cv2.drawMarker(view, (int(round(u)), int(round(v))), c, cv2.MARKER_TILTED_CROSS, 18, 2)
+                    if d is not None:
+                        cv2.putText(view, f"{d:.1f}", (int(u) + 8, int(v) - 8), cv2.FONT_HERSHEY_SIMPLEX,
+                                    0.5, c, 1, cv2.LINE_AA)
+            elif r.status == CHECK_OK:
+                return
+        (tw, th), _ = cv2.getTextSize(text[:150], cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2)
+        cv2.rectangle(view, (0, h // 2 - th - 12), (tw + 16, h // 2 + 8), (20, 20, 20), -1)
+        cv2.putText(view, text[:150], (8, h // 2), cv2.FONT_HERSHEY_SIMPLEX, 0.6, color, 2, cv2.LINE_AA)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="RF-DETR V6 webcam product detection")
     parser.add_argument("--checkpoint", type=Path, default=DEFAULT_CHECKPOINT)
@@ -108,6 +204,9 @@ def main() -> int:
     parser.add_argument("--exclusion", type=Path, default=PROJECT_ROOT / "config" / "effector_exclusion.json",
                         help="pixel areas whose detections are ignored (robot effector at rest)")
     parser.add_argument("--no-exclusion", action="store_true", help="do not ignore any area")
+    parser.add_argument("--skip-calib-check", action="store_true",
+                        help="robot mode: do NOT check the mapping on the plate marks at start-up "
+                             "(e.g. marks erased); picking is then allowed without the check")
     parser.add_argument("--intrinsics", type=Path, default=None,
                         help="Lens intrinsics (default: the file named inside the calibration)")
     args = parser.parse_args()
@@ -189,6 +288,16 @@ def main() -> int:
         window_ready = False
         if session is not None:
             session.start_time = start_time
+        checker: CalibrationChecker | None = None
+        if session is not None and not args.skip_calib_check:
+            calibration_path = _resolve(args.calibration)
+            checker = CalibrationChecker(
+                session, calibration_path, calibration_path.parent / "points.json",
+                CheckSettings(max_check_error_mm=session.manager.geometry.max_check_error_mm or 3.0))
+            print("Start-up calibration check in 1.5 s: keep the plate clear and the robot parked. "
+                  "Keys: K = check again, Y = apply a proposed re-fit.")
+        elif session is not None:
+            print("WARNING: --skip-calib-check: the pixel -> robot mapping is NOT verified at start-up.")
 
         while True:
             if grabber.error is not None:
@@ -206,6 +315,13 @@ def main() -> int:
                     continue
             display_seq = packet.seq
             frame = packet.frame
+
+            if session is not None:
+                session.manager.poll_link(perf_counter())   # ACK/DONE/ERR within one frame
+            if checker is not None:
+                if checker.report is None and not checker.busy and packet.time - start_time >= checker.START_DELAY_S:
+                    checker.start(packet.frame)
+                checker.poll()
 
             # A new AI result: tracking + robot logic run HERE (main thread only).
             result = worker.latest()
@@ -234,7 +350,8 @@ def main() -> int:
                     log_file.flush()
                 if session is not None:
                     session.manager.update(inference_end, tracks, tracker.last_stats,
-                                           (int(analysed.shape[1]), int(analysed.shape[0])))
+                                           (int(analysed.shape[1]), int(analysed.shape[0])),
+                                           frame_time=result.packet.time)
 
             now_display = perf_counter()
             recent_shift = (tracker.last_scene_shift
@@ -255,6 +372,8 @@ def main() -> int:
                     view, tracks, mgr.status_lines(perf_counter()), mgr.track_tags(), zones,
                     None if mgr.roi is None else mgr.roi.polygon_px,
                     session.grid_lines(frame_size) if show_grid else None, mgr.targets)
+            if checker is not None:
+                checker.draw(view)
             if not window_ready:
                 size = open_window(WINDOW_NAME, frame_size)
                 print(f"Display window {size[0]}x{size[1]} (frame {frame_size[0]}x{frame_size[1]}, "
@@ -282,6 +401,12 @@ def main() -> int:
                 if key == ord(" "):
                     session.manager.toggle_pause(now)
                     print(f"[robot] {session.manager.message}")
+                    continue
+                if key in (ord("k"), ord("K")) and checker is not None:
+                    checker.start(frame)
+                    continue
+                if key in (ord("y"), ord("Y")) and checker is not None:
+                    checker.apply()
                     continue
                 if key in (ord("h"), ord("H")):
                     session.manager.home(now)

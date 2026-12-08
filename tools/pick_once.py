@@ -24,6 +24,7 @@ from _common import PROJECT_ROOT, imwrite, read_json, resolve
 
 import cv2
 
+from src.calib_check import CheckSettings, check_mapping, load_reference
 from src.camera import CameraConfig, USBCamera
 from src.centroid import add_centroids
 from src.detector import ProductDetector
@@ -56,6 +57,8 @@ def main() -> int:
     ap.add_argument("--max-seconds", type=float, default=90.0, help="give up if nothing was sent by then")
     ap.add_argument("--quiet-s", type=float, default=6.0, help="robot silent this long = boot/HOME finished")
     ap.add_argument("--watch-s", type=float, default=30.0, help="max time to watch after sending")
+    ap.add_argument("--skip-calib-check", action="store_true",
+                    help="do not verify the mapping on the plate marks before sending")
     args = ap.parse_args()
     if not args.yes:
         print("This moves the REAL robot. Re-run with --yes when the work area is clear.")
@@ -92,6 +95,17 @@ def main() -> int:
         print(exc)
         return 3
     vis = Visualizer()
+    if not args.skip_calib_check:
+        time.sleep(1.5)                                       # auto-exposure
+        ok, frame = camera.read()
+        report = check_mapping(frame, session.transform, load_reference(resolve("calibration/points.json")),
+                               CheckSettings(max_check_error_mm=session.manager.geometry.max_check_error_mm or 3.0))
+        print(f"calibration check {report.status}: {report.message}")
+        if not report.ok:
+            print("nothing sent. Fix it in the main program (key K, then Y) or with tools/recalibrate.py.")
+            camera.release()
+            session.close()
+            return 6
     mgr, link = session.manager, session.link
     start = time.perf_counter()
     last_rx_count, last_rx_time = 0, start
@@ -100,6 +114,7 @@ def main() -> int:
     try:
         while True:
             ok, frame = camera.read()
+            captured = time.perf_counter()
             if not ok:
                 print("camera read failed")
                 return 1
@@ -109,7 +124,7 @@ def main() -> int:
                 detections, _ = exclusion.filter(detections, (frame.shape[1], frame.shape[0]))
             now = time.perf_counter()
             tracks = tracker.update(detections, timestamp=now)
-            mgr.update(now, tracks, tracker.last_stats, (frame.shape[1], frame.shape[0]))
+            mgr.update(now, tracks, tracker.last_stats, (frame.shape[1], frame.shape[0]), frame_time=captured)
             rx = getattr(link, "rx_log", [])
             if len(rx) != last_rx_count:
                 last_rx_count, last_rx_time = len(rx), now

@@ -69,6 +69,7 @@ class PickJob:
     done_at: float | None = None
     finished_at: float | None = None
     presence_hits: int = 0
+    verify_frames: int = 0          # analysed frames captured inside the verification window
     warnings: list[str] = field(default_factory=list)
     wire: str = ""
     message: str = ""
@@ -112,6 +113,8 @@ class PickManager:
         # track_id -> {"xy": (X, Y) mm or None, "wire": command preview or None, "reasons": [...]}
         self.targets: dict[int, dict[str, Any]] = {}
         self.last_robot_line = ""
+        # Set by the start-up / K calibration check: while not None, nothing is picked.
+        self.calibration_gate: str | None = None
         self.message = "robot idle - press P (one pick) or A (auto)"
         self._seq = 0
         self._manual_request = False
@@ -177,16 +180,26 @@ class PickManager:
         self._emit(now, "estop", None, message=str(sent))
 
     # ------------------------------------------------------------------ update
-    def update(self, now: float, tracks: list[Any], tracker_stats: dict[str, Any],
-               frame_size: tuple[int, int]) -> None:
-        """Call once per inference with the tracker output."""
-        self._frame_size = tuple(frame_size)
-        self.scene.update(now, tracker_stats, tracks)
+    def poll_link(self, now: float) -> None:
+        """Read robot replies and check timeouts. Call as often as possible (every displayed
+        frame), not only per inference, so ACK / DONE are seen within ~30 ms."""
         for event in self.link.poll(now):
             self._on_link_event(event, now)
         self._check_timeouts(now)
+
+    def update(self, now: float, tracks: list[Any], tracker_stats: dict[str, Any],
+               frame_size: tuple[int, int], frame_time: float | None = None) -> None:
+        """Call once per inference with the tracker output.
+
+        ``frame_time``: capture time of the analysed frame (perf_counter). Verification
+        only counts frames captured after DONE + settle, so a slow inference can never
+        judge the pick spot from a picture taken while the robot was still there.
+        """
+        self._frame_size = tuple(frame_size)
+        self.scene.update(now, tracker_stats, tracks)
+        self.poll_link(now)
         if self.active is not None and self.active.state == VERIFYING:
-            self._verify(now, tracks)
+            self._verify(now if frame_time is None else frame_time, tracks, now)
         self.zones = [z for z in self.zones if z.until is None or now < z.until]
 
         candidates = self._evaluate(now, tracks)
@@ -227,6 +240,8 @@ class PickManager:
                 self.blocked[track.track_id] = ["already picked"]
                 continue
             reasons = vision_reasons(track, now, self.config, self.roi, live, zones, self._frame_size)
+            if self.calibration_gate:
+                reasons.append(self.calibration_gate)
             if not self._command_uses_class():
                 # The command does not carry the shape: a doubtful class cannot misroute the product.
                 reasons = [r for r in reasons if r != "class uncertain"]
@@ -372,17 +387,30 @@ class PickManager:
             return
         self.auto, self.paused = False, True
 
-    def _verify(self, now: float, tracks: Iterable[Any]) -> None:
-        """After DONE + settle time, the product must be absent from the pick spot."""
+    def _verify(self, seen_at: float, tracks: Iterable[Any], now: float | None = None) -> None:
+        """After DONE + settle time, the product must be absent from the pick spot.
+
+        ``seen_at`` is when the analysed frame was captured. The decision needs at least
+        ``verify_min_hits`` analysed frames from the window; with slow inference the window
+        is extended (up to 3x) instead of calling an unseen spot "empty".
+        """
+        now = seen_at if now is None else now
         job = self.active
         cfg = self.config
         start = job.done_at + cfg.verify_settle_s
-        if now < start:
+        if seen_at < start:
             return
-        if now < start + cfg.verify_window_s:
+        enough = job.verify_frames >= cfg.verify_min_hits
+        overdue = seen_at >= start + 3 * cfg.verify_window_s
+        if seen_at < start + cfg.verify_window_s or (not enough and not overdue):
+            job.verify_frames += 1
             if any(t.state != REMOVED and t.observed_this_update
                    and math.dist(t.current_centroid, job.pixel) <= cfg.verify_radius_px for t in tracks):
                 job.presence_hits += 1
+            return
+        if not enough:
+            self._finish(job, TIMEOUT, now, f"could not verify: only {job.verify_frames} frames analysed")
+            self.auto, self.paused = False, True
             return
         if job.presence_hits >= cfg.verify_min_hits:
             self._finish(job, FAILED_STILL_PRESENT, now,

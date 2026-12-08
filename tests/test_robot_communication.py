@@ -95,7 +95,9 @@ class ProtocolAndSerialTests(unittest.TestCase):
         self.assertEqual(link._ser.written, [])
 
     def test_project_config_matches_the_user_format(self):
-        """User command set 2026-12-07: TRON/VUONG/TAMGIAC x y, STOP, START, HOME + CR; replies ACK <word>."""
+        """Firmware command set (docs/LOG_PHAN_HOI_LENH_UART.md): TRON/VUONG/TAMGIAC x y, STOP, HOME + CR.
+        Replies: ACK PICK / QUEUED, then DONE PICK (DONE PLACE / DONE UP / DONE SORT are not "finished").
+        No START over UART: clearing an E-STOP sends CANCEL (the paused job is dropped, not resumed)."""
         import json
         cfg = json.loads(Path("config/robot_config.json").read_text(encoding="utf-8"))
         proto = load_protocol(cfg)
@@ -114,13 +116,20 @@ class ProtocolAndSerialTests(unittest.TestCase):
         self.assertEqual(link._ser.written[-1], b"VUONG -100 70\r")
         self.assertEqual(link.control("home", 0.0), "HOME")
         self.assertEqual(link._ser.written[-1], b"HOME\r")
-        self.assertEqual(link.control("start", 0.0), "START")
+        self.assertEqual(link.control("start", 0.0), "CANCEL")
         link.stop(0.0)
         self.assertEqual(link._ser.written[-1], b"STOP\r")
-        link._ser.rx = b"ACK VUONG\rACK HOME\r\n"            # CR-only replies are still split into lines
+        replies = ["> VUONG -100 70", "[SORT] H2 VUONG: vat tai (-100.00, 70.00) cao 15.00 mm -> hop (157.60, 12.90)",
+                   "ACK PICK A tip=(-100.00, 70.00, -316.00) E0=(-100.00, 70.00, -271.00) | Z_travel=-217.00",
+                   "QUEUED SORT H1 TRON (1/1)", "[PUMP] ON, hut 300 ms", "DONE PLACE | cho tai tip=(157.60, 12.90, -262.00)",
+                   "DONE UP | tip=(1.00, 2.00, -217.00)", "DONE PICK 2.86 s | cho tai tip=(157.60, 12.90, -262.00)",
+                   "DONE SORT H2 VUONG | da phan loai: H1=0 H2=1 H3=0", "READY | cho tai tip=(0.00, 0.00, -235.00)",
+                   "ERR OUT_OF_WORKSPACE | chang APPROACH, diem 7 tip=(1, 2, 3)"]
+        link._ser.rx = ("\r".join(replies) + "\r\n").encode("ascii")   # CR-only replies are still split into lines
         events = link.poll(0.1)
-        self.assertEqual([e.raw for e in events], ["ACK VUONG", "ACK HOME"])
-        self.assertEqual([e.kind for e in events], [ACK, INFO])   # only shape ACKs acknowledge a pick
+        self.assertEqual([e.raw for e in events], replies)
+        self.assertEqual([e.kind for e in events],
+                         [INFO, INFO, ACK, ACK, INFO, INFO, INFO, DONE, INFO, INFO, ERROR])
         self.assertTrue(load_protocol({"protocol": {}}).missing())
 
     def test_no_done_mode_and_template_driven_completeness(self):

@@ -136,6 +136,16 @@ python -m src.main --confidence 0.35 --robot serial
 ```
 Chương trình kiểm tra lại toàn bộ điều kiện, yêu cầu gõ `YES`, và chỉ gửi lệnh khi nhấn `P` hoặc khi đã bật `A`. **Luôn để nút E-stop phần cứng trong tầm tay**: phím `X` chỉ gửi `stop_command` (nếu firmware hỗ trợ).
 
+### Kiểm tra hiệu chuẩn khi khởi động (phím K / Y)
+
+Khi chạy `--robot dry-run` hoặc `--robot serial`, khoảng 1,5 giây sau khi mở chương trình sẽ tự kiểm tra hiệu chuẩn trên các nét vẽ, mất khoảng 0,6 s. Lúc đó cần dọn sản phẩm khỏi tấm mica, cho robot đỗ ngoài vùng gắp và để ánh sáng ổn định. **Chương trình chặn gắp cho tới khi kiểm tra đạt.**
+
+- `OK`: camera lệch dưới 1 mm, được phép gắp.
+- `FIX`: camera bị xê dịch nhẹ (≤ 10 mm). Nhấn **Y** để áp dụng bản hiệu chỉnh: giữ nguyên bản hiệu chuẩn gốc, chỉ trừ đi chuyển động của camera. Bản cũ được lưu trong `calibration/history/`.
+- `BLOCK`: thấy quá ít mốc, hoặc camera lệch quá nhiều. Dọn tấm mica rồi nhấn **K** để kiểm tra lại, hoặc chạy `python tools/recalibrate.py --click`.
+
+Các mốc được tô màu theo độ dịch trong 15 giây sau mỗi lần kiểm tra. Khi đã xóa nét vẽ (ví dụ lúc bảo vệ đồ án), chạy với `--skip-calib-check`.
+
 ### Chống gắp trùng (đã cài đặt)
 
 - Chỉ một lệnh tại một thời điểm.
