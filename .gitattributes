@@ -1,0 +1,5 @@
+# File .bat phai co ket thuc dong CRLF thi cmd.exe moi chay dung
+*.bat text eol=crlf
+*.py text eol=lf
+*.md text eol=lf
+*.txt text eol=lf
