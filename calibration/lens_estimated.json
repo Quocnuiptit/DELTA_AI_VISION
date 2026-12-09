@@ -18,8 +18,8 @@
     ]
   ],
   "dist_coeffs": [
-    -0.17043488478016042,
-    0.12072709866740669,
+    -0.08928852547646678,
+    0.02517381789671239,
     0.0,
     0.0,
     0.0
@@ -30,5 +30,5 @@
   ],
   "rms_reprojection_px": null,
   "n_images": 0,
-  "created_at": "2026-12-03T22:27:21 estimated from plate marks (approximate)"
+  "created_at": "2026-12-08T22:03:52 estimated from plate marks (approximate)"
 }
