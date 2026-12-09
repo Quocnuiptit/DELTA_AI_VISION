@@ -342,6 +342,190 @@ class RealRobotGateTests(Harness):
         self.assertEqual(len(self.mgr.jobs), 1)
 
 
+class PipelineTests(Harness):
+    """pipeline_depth 2: one command running + one queued in the firmware (QUEUED reply).
+    Reply lines are the real firmware's (docs/LOG_PHAN_HOI_LENH_UART.md); no job numbers."""
+
+    FAR = [det(1, 760, 540), det(1, 1160, 540)]        # X = -50 and +50 mm: 100 mm apart
+
+    def build_pipeline(self, queued=True, **cfg):
+        from src.robot_communication import ProtocolConfig
+        proto = ProtocolConfig(command_template="{class_word} {pick_x:g} {pick_y:g}", line_ending="\r",
+                               class_words={"circle": "TRON", "square": "VUONG", "triangle": "TAMGIAC"},
+                               stop_command="STOP", ack_pattern=r"^(ACK PICK|QUEUED)\b",
+                               queued_pattern=r"^QUEUED\b" if queued else None,
+                               done_pattern=r"^DONE PICK\b", error_pattern=r"^ERR",
+                               ack_timeout_s=2.0, done_timeout_s=20.0)
+        self.link = SerialLink("COMX", 115200, proto, serial_factory=FakeSerial).open()
+        geometry = RobotGeometry(workspace_polygon=[[-200, -150], [200, -150], [200, 150], [-200, 150]],
+                                 max_check_error_mm=3.0, dry_run=False, product_height_mm=0.0)
+        base = dict(pipeline_depth=2, max_auto_attempts=None)
+        base.update(cfg)
+        self.build(link=self.link, transform=raw_pixel_transform(), geometry=geometry, cfg=make_cfg(**base),
+                   ack_timeout_s=2.0, done_timeout_s=20.0)
+
+    def reply(self, *lines):
+        self.link._ser.rx += ("\r".join(lines) + "\r").encode("ascii")
+
+    def written(self):
+        return [w.decode("ascii") for w in self.link._ser.written]
+
+    def start_two(self):
+        self.build_pipeline()
+        self.settle(self.FAR)
+        self.mgr.auto = True
+        self.step(self.FAR)
+        self.step(self.FAR)
+        self.assertEqual(self.written(), ["VUONG -50 0\r", "VUONG 50 0\r"])   # 2nd sent before any reply
+        self.reply("> VUONG -50 0", "ACK PICK A tip=(-50.00, 0.00, -316.00)",
+                   "> VUONG 50 0", "QUEUED SORT H2 VUONG (1/1)")
+        self.step(self.FAR)
+        self.assertEqual([j.state for j in self.mgr.jobs], ["EXECUTING", "QUEUED"])
+
+    def test_next_command_is_queued_while_the_first_runs(self):
+        self.start_two()
+        one, two = self.mgr.jobs
+        self.reply("DONE PICK 2.71 s | cho tai tip=(157.60, 12.90, -262.00)",
+                   "> SORT (tu hang doi)", "ACK PICK A tip=(50.00, 0.00, -316.00)")
+        self.step([self.FAR[1]])                       # product 1 is gone, the arm goes to product 2
+        self.assertEqual((one.state, two.state), ("VERIFYING", "EXECUTING"))
+        self.step([self.FAR[1]], 3)
+        self.assertEqual(one.state, PICKED)            # verified while the robot works on #2
+        self.reply("DONE PICK 2.90 s | cho tai tip=(157.60, 12.90, -262.00)")
+        self.step([], 4)
+        self.assertEqual(two.state, PICKED)
+        self.assertEqual(len(self.mgr.jobs), 2)
+        self.assertEqual(len(self.written()), 2)
+        order = [(e["event"], e["job_id"]) for e in self.events if e["event"] in ("sent", "done")]
+        self.assertEqual(order, [("sent", 1), ("sent", 2), ("done", 1), ("done", 2)])
+
+    def test_never_more_than_one_queued_command(self):
+        self.build_pipeline()
+        dets = [det(1, 660, 540), det(1, 960, 540), det(1, 1260, 540)]   # X = -75, 0, 75 mm
+        self.settle(dets)
+        self.mgr.auto = True
+        self.step(dets, 4)
+        self.assertEqual(len(self.written()), 2)       # the firmware would answer ERR BUSY to a 3rd
+
+    def test_neighbour_closer_than_40_mm_waits_for_the_first(self):
+        self.build_pipeline()
+        dets = [det(1, 900, 540), det(1, 1000, 540)]   # X = -15 and +10 mm: 25 mm apart
+        self.settle(dets)
+        self.mgr.auto = True
+        self.step(dets, 3)
+        self.assertEqual(len(self.mgr.jobs), 1)
+        self.assertIn("within 40 mm of job #1", self.mgr.blocked[2])
+        self.reply("ACK PICK A tip=(-15.00, 0.00, -316.00)", "DONE PICK 2.5 s | cho tai tip=(1, 2, 3)")
+        self.step([dets[1]], 4)
+        self.assertEqual(self.mgr.jobs[0].state, PICKED)
+        self.assertEqual(len(self.mgr.jobs), 2)        # now the neighbour goes
+        self.assertEqual(self.written()[-1], "VUONG 10 0\r")
+
+    def test_arm_hid_the_spot_then_the_product_is_back_so_it_is_picked_again(self):
+        self.build_pipeline()
+        p = det(1, 760, 540)
+        self.settle([p])
+        self.mgr.auto = True
+        self.step([p])
+        self.reply("ACK PICK A tip=(-50.00, 0.00, -316.00)", "DONE PICK 2.71 s | cho tai tip=(1, 2, 3)")
+        self.step([], 4)                               # arm over the spot during the check
+        self.assertEqual(self.mgr.jobs[0].state, PICKED)
+        self.step([p], 10)                             # arm gone: the product never left
+        self.assertTrue(any(e["event"] == "pick_missed" for e in self.events))
+        self.assertEqual(self.mgr.jobs[0].state, FAILED_STILL_PRESENT)
+        self.assertEqual(len(self.mgr.jobs), 2)        # picked again (no attempt limit)
+        self.assertEqual(self.written(), ["VUONG -50 0\r", "VUONG -50 0\r"])
+
+    def test_product_present_at_the_check_is_retried_until_gone(self):
+        self.build_pipeline()
+        p = det(1, 760, 540)
+        self.settle([p])
+        self.mgr.auto = True
+        for attempt in range(3):
+            self.step([p])
+            self.reply("ACK PICK A tip=(-50.00, 0.00, -316.00)", "DONE PICK 2.71 s | cho tai tip=(1, 2, 3)")
+            self.step([p], 4)
+            self.assertEqual(self.mgr.jobs[attempt].state, FAILED_STILL_PRESENT)
+        self.assertGreaterEqual(len(self.mgr.jobs), 3)
+
+    def test_product_put_down_while_the_robot_runs_waits_for_a_stable_scene(self):
+        self.build_pipeline()
+        a, b = self.FAR
+        self.settle([a])
+        self.mgr.auto = True
+        self.step([a])
+        self.reply("ACK PICK A tip=(-50.00, 0.00, -316.00)")
+        self.step([a, b], 3)                           # a hand puts b down during the motion
+        self.assertEqual(len(self.mgr.jobs), 1)        # new track -> scene busy, then lock too recent
+        self.assertIn("lock too recent", self.mgr.blocked[2])
+        self.step([a, b], 1)                           # b LOCKED 0.5 s and the scene quiet for 1 s
+        self.assertEqual(len(self.mgr.jobs), 2)
+        self.assertEqual(self.written()[-1], "VUONG 50 0\r")
+
+    def test_robot_error_cancels_both_and_pauses(self):
+        self.start_two()
+        self.reply("ERR LIMIT M2 | cong tac bi cham ngoai y muon -> dung ngay, can HOME lai")
+        self.step(self.FAR)
+        self.assertEqual([j.state for j in self.mgr.jobs], ["FAILED_ROBOT_ERROR"] * 2)
+        self.assertFalse(self.mgr.auto)
+        self.assertTrue(self.mgr.paused)
+
+    def test_emergency_stop_aborts_both(self):
+        self.start_two()
+        self.mgr.emergency_stop(self.t)
+        self.assertEqual([j.state for j in self.mgr.jobs], [ABORTED, ABORTED])
+        self.assertEqual(self.written()[-1], "STOP\r")
+        self.assertEqual(self.mgr.inflight, [])
+
+    def test_queued_command_that_never_starts_times_out(self):
+        self.start_two()
+        self.reply("DONE PICK 2.71 s | cho tai tip=(1, 2, 3)")       # ...but no ACK PICK for #2
+        self.step([self.FAR[1]], 6)
+        self.assertEqual(self.mgr.jobs[1].state, TIMEOUT)
+        self.assertFalse(self.mgr.auto)
+
+    def test_auto_turns_off_when_the_plate_is_empty(self):
+        self.build_pipeline(stop_when_empty_s=1.0)
+        p = det(1, 760, 540)
+        self.settle([p])
+        self.mgr.auto = True
+        self.mgr.toggle_auto(); self.mgr.toggle_auto()   # operator START: auto ON
+        self.step([p])
+        self.reply("ACK PICK A tip=(-50.00, 0.00, -316.00)", "DONE PICK 2.71 s | cho tai tip=(1, 2, 3)")
+        self.step([], 8)
+        self.assertTrue(self.mgr.auto)                   # still watching the picked spot
+        self.step([], 12)
+        self.assertFalse(self.mgr.auto)
+        self.assertTrue(any(e["event"] == "plate_empty" for e in self.events))
+
+    def test_empty_plate_before_any_pick_keeps_auto_on(self):
+        self.build_pipeline(stop_when_empty_s=1.0)
+        self.mgr.toggle_auto()
+        self.step([], 10)
+        self.assertTrue(self.mgr.auto)
+
+    def test_firmware_without_queue_reply_stays_one_at_a_time(self):
+        self.build_pipeline(queued=False)
+        self.assertEqual(self.mgr.depth, 1)
+        self.settle(self.FAR)
+        self.mgr.auto = True
+        self.step(self.FAR, 3)
+        self.assertEqual(len(self.written()), 1)
+
+    def test_dry_run_robot_queues_like_the_firmware(self):
+        self.build(link=DryRunLink(2.0), transform=raw_pixel_transform(),
+                   geometry=RobotGeometry(product_height_mm=0.0),
+                   cfg=make_cfg(pipeline_depth=2, max_auto_attempts=None))
+        self.settle(self.FAR)
+        self.mgr.auto = True
+        self.step(self.FAR, 3)                         # both sent; replies read on the next update
+        self.assertEqual([j.state for j in self.mgr.jobs], ["EXECUTING", "QUEUED"])
+        self.step([self.FAR[1]], 5)                    # 1 DONE after 2 s, 2 starts at once
+        self.assertEqual([j.state for j in self.mgr.jobs], [PICKED, "EXECUTING"])
+        self.step([], 6)
+        self.assertEqual([j.state for j in self.mgr.jobs], [PICKED, PICKED])
+
+
 class SafetyHelperTests(unittest.TestCase):
     def test_point_in_polygon_with_edges(self):
         square = [[0, 0], [10, 0], [10, 10], [0, 10]]

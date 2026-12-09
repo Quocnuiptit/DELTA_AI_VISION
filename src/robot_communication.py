@@ -98,18 +98,30 @@ class ProtocolConfig:
     ack_timeout_s: float | None = None
     done_timeout_s: float | None = None
     no_done_wait_s: float | None = None   # firmware sends no DONE: assume done after this wait
+    # Subset of the ACK lines meaning "accepted, waiting in the firmware queue" (e.g. "^QUEUED\b").
+    # Set only if the firmware queues a command sent while the robot is busy: it enables
+    # PickManager's pipeline (config pick_config.pipeline_depth = 2).
+    queued_pattern: str | None = None
 
     def __post_init__(self) -> None:
         self._compiled = {}
         self.class_words = {str(k): str(v) for k, v in (self.class_words or {}).items() if v}
         if self.no_done_wait_s is not None and self.no_done_wait_s <= 0:
             raise RobotLinkError("protocol.no_done_wait_s must be > 0")
-        for kind, pattern in ((ERROR, self.error_pattern), (DONE, self.done_pattern), (ACK, self.ack_pattern)):
+        for kind, pattern in ((ERROR, self.error_pattern), (DONE, self.done_pattern), (ACK, self.ack_pattern),
+                              ("QUEUED", self.queued_pattern)):
             if pattern:
                 try:
                     self._compiled[kind] = re.compile(pattern)
                 except re.error as exc:
                     raise RobotLinkError(f"invalid {kind.lower()}_pattern {pattern!r}: {exc}") from exc
+        if self.queued_pattern and not self.ack_pattern:
+            raise RobotLinkError("protocol.queued_pattern needs ack_pattern (QUEUED lines are ACK lines)")
+
+    def is_queued(self, line: str) -> bool:
+        """True for an ACK line that means "accepted, queued behind the running command"."""
+        rx = self._compiled.get("QUEUED")
+        return bool(rx and rx.search(line))
 
     def missing(self) -> list[str]:
         """Fields required before a real robot may be driven."""
@@ -208,6 +220,15 @@ class RobotLink:
     name = "base"
     real_robot = False
 
+    @property
+    def supports_queue(self) -> bool:
+        """The robot queues one command sent while it is busy and says so (see is_queued_reply)."""
+        return False
+
+    def is_queued_reply(self, event: RobotEvent) -> bool:
+        """ACK event meaning "queued" (the command starts later, with its own ACK)."""
+        return False
+
     def send(self, cmd: RobotCommand, now: float) -> str:
         raise NotImplementedError
 
@@ -226,17 +247,22 @@ class RobotLink:
 
 
 class DryRunLink(RobotLink):
-    """Simulated robot: ACK immediately, DONE after ``motion_seconds``. Nothing moves."""
+    """Simulated robot: ACK immediately, DONE after ``motion_seconds``. Nothing moves.
+
+    Like the firmware it runs one command at a time and queues ONE more: a command sent
+    while busy gets "DRYRUN QUEUED n", then "DRYRUN ACK n" when it starts; a third one
+    gets "DRYRUN ERR BUSY n"."""
 
     name = "dry-run"
+    QUEUE_SIZE = 1
 
     def __init__(self, motion_seconds: float = 4.0, protocol: ProtocolConfig | None = None,
                  log_path: str | Path | None = None) -> None:
         self.motion_seconds = float(motion_seconds)
         self.protocol = protocol
         self.sent: list[RobotCommand] = []
-        self._pending: list[tuple[int, float]] = []       # (seq, done_at)
-        self._acks: list[int] = []
+        self._pending: list[tuple[int, float]] = []       # (seq, done_at), running one first
+        self._out: list[RobotEvent] = []
         self._log = None
         self._writer = None
         if log_path is not None:
@@ -257,11 +283,24 @@ class DryRunLink(RobotLink):
         except RobotLinkError as exc:
             return f"(template error: {exc})"
 
+    @property
+    def supports_queue(self) -> bool:
+        return True
+
+    def is_queued_reply(self, event: RobotEvent) -> bool:
+        return event.raw.startswith("DRYRUN QUEUED")
+
     def send(self, cmd: RobotCommand, now: float) -> str:
         preview = self._preview(cmd)
         self.sent.append(cmd)
-        self._acks.append(cmd.seq)
-        self._pending.append((cmd.seq, now + self.motion_seconds))
+        if len(self._pending) > self.QUEUE_SIZE:
+            self._out.append(RobotEvent(ERROR, cmd.seq, f"DRYRUN ERR BUSY {cmd.seq}", now))
+        elif self._pending:
+            self._pending.append((cmd.seq, self._pending[-1][1] + self.motion_seconds))
+            self._out.append(RobotEvent(ACK, cmd.seq, f"DRYRUN QUEUED {cmd.seq}", now))
+        else:
+            self._pending.append((cmd.seq, now + self.motion_seconds))
+            self._out.append(RobotEvent(ACK, cmd.seq, f"DRYRUN ACK {cmd.seq}", now))
         if self._writer is not None:
             self._writer.writerow({"time_s": f"{now:.3f}", **{k: cmd.fields()[k] for k in (
                 "seq", "track_id", "class_name", "pick_x", "pick_y", "pick_z", "place_x", "place_y",
@@ -270,16 +309,17 @@ class DryRunLink(RobotLink):
         return preview
 
     def poll(self, now: float) -> list[RobotEvent]:
-        events = [RobotEvent(ACK, seq, f"DRYRUN ACK {seq}", now) for seq in self._acks]
-        self._acks.clear()
-        done = [seq for seq, t in self._pending if now >= t]
-        self._pending = [(seq, t) for seq, t in self._pending if now < t]
-        events += [RobotEvent(DONE, seq, f"DRYRUN DONE {seq}", now) for seq in done]
+        events, self._out = self._out, []
+        while self._pending and now >= self._pending[0][1]:
+            seq, _ = self._pending.pop(0)
+            events.append(RobotEvent(DONE, seq, f"DRYRUN DONE {seq}", now))
+            if self._pending:                       # the queued command starts right away
+                events.append(RobotEvent(ACK, self._pending[0][0], f"DRYRUN ACK {self._pending[0][0]}", now))
         return events
 
     def stop(self, now: float) -> str | None:
         self._pending.clear()
-        self._acks.clear()
+        self._out.clear()
         return "DRYRUN STOP"
 
     def control(self, name: str, now: float) -> str | None:
@@ -340,6 +380,13 @@ class SerialLink(RobotLink):
                 flush()
         except Exception as exc:
             raise RobotLinkError(f"serial write failed: {exc}") from exc
+
+    @property
+    def supports_queue(self) -> bool:
+        return bool(self.protocol.queued_pattern)
+
+    def is_queued_reply(self, event: RobotEvent) -> bool:
+        return event.kind == ACK and self.protocol.is_queued(event.raw)
 
     def send(self, cmd: RobotCommand, now: float) -> str:
         wire = self.protocol.format_command(cmd)   # Raises if incomplete / not configured.

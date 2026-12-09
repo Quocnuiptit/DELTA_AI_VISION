@@ -61,6 +61,17 @@ class DryRunTests(unittest.TestCase):
             text = (Path(tmp) / "cmds.csv").read_text(encoding="utf-8")
         self.assertIn("BLOCKED", text)
 
+    def test_one_command_runs_one_waits_and_a_third_is_refused(self):
+        link = DryRunLink(motion_seconds=2.0)
+        for seq in (1, 2, 3):
+            link.send(cmd(seq), now=0.0)
+        events = link.poll(0.1)
+        self.assertEqual([e.raw for e in events], ["DRYRUN ACK 1", "DRYRUN QUEUED 2", "DRYRUN ERR BUSY 3"])
+        self.assertEqual([link.is_queued_reply(e) for e in events[:2]], [False, True])
+        self.assertEqual([(e.kind, e.seq) for e in link.poll(2.0)], [(DONE, 1), (ACK, 2)])   # 2 starts
+        self.assertEqual(link.poll(3.9), [])
+        self.assertEqual([(e.kind, e.seq) for e in link.poll(4.0)], [(DONE, 2)])
+
     def test_stop_cancels_pending_done(self):
         link = DryRunLink(1.0)
         link.send(cmd(), 0.0)
@@ -130,7 +141,11 @@ class ProtocolAndSerialTests(unittest.TestCase):
         self.assertEqual([e.raw for e in events], replies)
         self.assertEqual([e.kind for e in events],
                          [INFO, INFO, ACK, ACK, INFO, INFO, INFO, DONE, INFO, INFO, ERROR])
+        # QUEUED = accepted while busy (firmware queue of 1): enables the 2-command pipeline
+        self.assertTrue(link.supports_queue)
+        self.assertEqual([link.is_queued_reply(e) for e in events if e.kind == ACK], [False, True])
         self.assertTrue(load_protocol({"protocol": {}}).missing())
+        self.assertFalse(SerialLink("COMX", 1, FIXTURE, serial_factory=FakeSerial).supports_queue)
 
     def test_no_done_mode_and_template_driven_completeness(self):
         proto = ProtocolConfig(command_template="P,{seq},{pick_x:.1f},{pick_y:.1f}", no_done_wait_s=5.0)

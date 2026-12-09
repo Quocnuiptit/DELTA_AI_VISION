@@ -366,8 +366,7 @@ def main() -> int:
             if session is not None:
                 mgr = session.manager
                 zones = [(z.center_px, z.radius_px, False) for z in mgr.zones]
-                if mgr.active is not None:
-                    zones.append((mgr.active.pixel, mgr.config.exclusion_radius_px, True))
+                zones += [(j.pixel, mgr.config.exclusion_radius_px, True) for j in mgr.pending]
                 view = visualizer.draw_robot_overlay(
                     view, tracks, mgr.status_lines(perf_counter()), mgr.track_tags(), zones,
                     None if mgr.roi is None else mgr.roi.polygon_px,
@@ -452,7 +451,7 @@ def main() -> int:
             grabber.stop()
         if session is not None:
             mgr = session.manager
-            if mgr is not None and mgr.active is not None and mgr.active.state in ("SENT", "EXECUTING"):
+            if mgr is not None and mgr.robot_busy:
                 mgr.emergency_stop(perf_counter())   # Never quit with a command still running.
             session.close()
         if camera is not None:

@@ -1,22 +1,38 @@
-"""Task 5/7: pick job management - one command at a time, never twice for one product.
+"""Task 5/7: pick job management - never twice for one product.
 
 Lifecycle of a job (one product, one robot command)::
 
     SENT --ACK--> EXECUTING --DONE--> VERIFYING --product gone--> PICKED
-                                                --still there--> FAILED_STILL_PRESENT
-    SENT/EXECUTING --timeout--> TIMEOUT        --ERROR reply--> FAILED_ROBOT_ERROR
+      \\--QUEUED--> QUEUED --ACK (starts)--^       --still there--> FAILED_STILL_PRESENT
+    SENT/QUEUED/EXECUTING --timeout--> TIMEOUT    --ERROR reply--> FAILED_ROBOT_ERROR
     any active --emergency stop--> ABORTED
 
+``pipeline_depth`` (config/pick_config.json):
+
+- 1: one job at a time; nothing new is started until the last one is verified.
+- 2: the firmware queues one command (``QUEUED``), so while job A runs, job B is sent
+  and the robot starts it the moment A is DONE, without waiting for the camera check.
+  Replies carry no job number: they are matched in order (QUEUED = the newest SENT job,
+  ACK = the oldest job starting, DONE = the oldest job). The queued product must have
+  been LOCKED before the arm started moving and lie ``pipeline_min_distance_mm`` from
+  every job in flight. A then is verified while the arm works on B; since the arm can
+  hide A's spot, a PICKED spot is watched ``watch_after_pick_s`` longer and a product
+  seen there again (LOCKED, away from the arm) re-opens the job as FAILED_STILL_PRESENT,
+  so it is picked again. Used only when the link supports the queue
+  (protocol.queued_pattern, dry-run); otherwise the depth is 1.
+
 Rules that prevent double picks (the robot arm hides products while it works):
-- only one active job; nothing new is started until it is verified;
 - a PICKED track ID is never picked again, and every finished job leaves an
   exclusion zone (``post_pick_exclusion_s``) where even a NEW track ID is not
   picked, so a re-detected or occluded product cannot trigger a second command;
 - success is decided by looking at the scene after the robot reports DONE, never
   by the product merely disappearing (REMOVED != picked);
-- timeouts, robot errors and the emergency stop disable auto mode and pause.
+- timeouts, robot errors and the emergency stop cancel every job in flight,
+  disable auto mode and pause.
 
 Commands are only started by the operator: key P (one pick) or auto mode (key A).
+With ``stop_when_empty_s`` > 0, auto mode turns itself off once it has picked something
+and the pick ROI then stays empty that long.
 On the real robot every command must have calibrated X/Y inside the workspace,
 pick Z and place position; in dry-run missing values are allowed and reported.
 """
@@ -42,6 +58,7 @@ except ImportError:  # Support running from inside src/.
 
 
 SENT = "SENT"
+QUEUED = "QUEUED"
 EXECUTING = "EXECUTING"
 VERIFYING = "VERIFYING"
 PICKED = "PICKED"
@@ -49,7 +66,8 @@ FAILED_STILL_PRESENT = "FAILED_STILL_PRESENT"
 FAILED_ROBOT_ERROR = "FAILED_ROBOT_ERROR"
 TIMEOUT = "TIMEOUT"
 ABORTED = "ABORTED"
-ACTIVE_STATES = (SENT, EXECUTING, VERIFYING)
+ROBOT_STATES = (SENT, QUEUED, EXECUTING)          # the robot still owes a DONE
+ACTIVE_STATES = ROBOT_STATES + (VERIFYING,)
 
 
 @dataclass
@@ -65,9 +83,12 @@ class PickJob:
     manual: bool
     created_at: float
     state: str = SENT
-    acked_at: float | None = None
+    acked_at: float | None = None      # robot confirmed the command (ACK or QUEUED)
+    started_at: float | None = None    # robot started moving for it (ACK)
+    head_at: float | None = None       # a QUEUED job became the next to run (previous job DONE)
     done_at: float | None = None
     finished_at: float | None = None
+    watch_until: float | None = None   # pipeline: PICKED spot watched until then
     presence_hits: int = 0
     verify_frames: int = 0          # analysed frames captured inside the verification window
     warnings: list[str] = field(default_factory=list)
@@ -104,7 +125,10 @@ class PickManager:
         self.paused = False
         self.estopped = False
         self.jobs: list[PickJob] = []
-        self.active: PickJob | None = None
+        self.inflight: list[PickJob] = []     # robot owes DONE, in firmware order (running one first)
+        self.verifying: list[PickJob] = []    # robot DONE, camera check running
+        self.watching: list[PickJob] = []     # pipeline: PICKED, spot still watched
+        self.busy_since: float | None = None  # robot busy without a break since then
         self.picked_ids: set[int] = set()
         self.attempts: dict[int, int] = {}
         self.zones: list[ExclusionZone] = []
@@ -119,6 +143,31 @@ class PickManager:
         self._seq = 0
         self._manual_request = False
         self._frame_size: tuple[int, int] | None = None
+        self._auto_picked = False             # a job was started since auto was switched on
+        self._empty_since: float | None = None
+
+    # ------------------------------------------------------------- job lists
+    @property
+    def active(self) -> PickJob | None:
+        """The oldest unfinished job (running on the robot, or being verified)."""
+        if self.inflight:
+            return self.inflight[0]
+        return self.verifying[0] if self.verifying else None
+
+    @property
+    def pending(self) -> list[PickJob]:
+        """Every unfinished job: in flight on the robot, then being verified."""
+        return self.inflight + self.verifying
+
+    @property
+    def robot_busy(self) -> bool:
+        """The robot still owes a DONE for at least one command."""
+        return bool(self.inflight)
+
+    @property
+    def depth(self) -> int:
+        """Commands allowed in flight: pipeline_depth if the link can queue, else 1."""
+        return self.config.pipeline_depth if self.link.supports_queue else 1
 
     # ------------------------------------------------------------ operator keys
     def request_pick(self) -> None:
@@ -130,6 +179,7 @@ class PickManager:
             return
         self.auto = not self.auto
         self.paused = False if self.auto else self.paused
+        self._auto_picked, self._empty_since = False, None
         self.message = f"auto mode {'ON' if self.auto else 'OFF'}"
 
     def home(self, now: float) -> None:
@@ -173,8 +223,8 @@ class PickManager:
         self.paused = True
         self.auto = False
         self._manual_request = False
-        if self.active is not None:
-            self._finish(self.active, ABORTED, now, "emergency stop")
+        for job in self.pending:          # the firmware drops its queue on STOP too
+            self._finish(job, ABORTED, now, "emergency stop")
         self.message = (f"E-STOP ({sent or 'no stop_command configured: use the hardware E-stop'})"
                         " - SPACE to clear")
         self._emit(now, "estop", None, message=str(sent))
@@ -198,19 +248,23 @@ class PickManager:
         self._frame_size = tuple(frame_size)
         self.scene.update(now, tracker_stats, tracks)
         self.poll_link(now)
-        if self.active is not None and self.active.state == VERIFYING:
-            self._verify(now if frame_time is None else frame_time, tracks, now)
+        seen_at = now if frame_time is None else frame_time
+        for job in list(self.verifying):
+            self._verify(job, seen_at, tracks, now)
+        self._watch(now, tracks)
         self.zones = [z for z in self.zones if z.until is None or now < z.until]
 
         candidates = self._evaluate(now, tracks)
         self.next_candidate = candidates[0].track_id if candidates else None
         manual, self._manual_request = self._manual_request, False
-        if self.active is not None or self.estopped:
+        if self.estopped:
             if manual:
-                self.message = ("E-STOP active" if self.estopped
-                                else f"busy with job #{self.active.job_id}")
+                self.message = "E-STOP active"
             return
         if manual:
+            if self.active is not None:
+                self.message = f"busy with job #{self.active.job_id}"
+                return
             pool = [t for t in candidates if self.attempts.get(t.track_id, 0) < self.config.max_manual_attempts]
             if pool:
                 self._start(pool[0], now, manual=True)
@@ -220,9 +274,37 @@ class PickManager:
                                     f" -> {', '.join(r)}" for tid, r in sorted(self.blocked.items()))
                 self._emit(now, "pick_refused", None, message=details or "no LOCKED product")
         elif self.auto and not self.paused:
-            pool = [t for t in candidates if self.attempts.get(t.track_id, 0) < self.config.max_auto_attempts]
-            if pool:
-                self._start(pool[0], now, manual=False)
+            if self._room_for_job():
+                limit = self.config.max_auto_attempts
+                pool = [t for t in candidates if limit is None or self.attempts.get(t.track_id, 0) < limit]
+                if pool:
+                    self._start(pool[0], now, manual=False)
+                    if self.active is not None:
+                        self._auto_picked = True
+            self._check_plate_empty(now, tracks)
+
+    def _room_for_job(self) -> bool:
+        if self.depth == 1:
+            return self.active is None        # one at a time, verified before the next
+        return len(self.inflight) < self.depth
+
+    def _check_plate_empty(self, now: float, tracks: list[Any]) -> None:
+        """Auto OFF once the job is done: something was picked and the pick ROI stays empty."""
+        wait = self.config.stop_when_empty_s
+        if not wait or not self._auto_picked or self.pending or self.watching:
+            self._empty_since = None
+            return
+        live = [t for t in tracks if t.state != REMOVED
+                and (self.roi is None or self.roi.contains(t.current_centroid))]
+        if live:
+            self._empty_since = None
+            return
+        if self._empty_since is None:
+            self._empty_since = now
+        elif now - self._empty_since >= wait:
+            self.auto, self._auto_picked, self._empty_since = False, False, None
+            self.message = f"plate empty for {wait:g}s: auto OFF"
+            self._emit(now, "plate_empty", None, message=self.message)
 
     # --------------------------------------------------------------- selection
     def _evaluate(self, now: float, tracks: list[Any]) -> list[Any]:
@@ -230,8 +312,8 @@ class PickManager:
         self.targets = {}
         live = [t for t in tracks if t.state != REMOVED]
         zones = list(self.zones)
-        if self.active is not None:
-            zones.append(ExclusionZone(self.active.pixel, self.config.exclusion_radius_px, None, "active pick"))
+        for job in self.pending:
+            zones.append(ExclusionZone(job.pixel, self.config.exclusion_radius_px, None, "active pick"))
         ok = []
         for track in live:
             if track.state != LOCKED:
@@ -245,9 +327,10 @@ class PickManager:
             if not self._command_uses_class():
                 # The command does not carry the shape: a doubtful class cannot misroute the product.
                 reasons = [r for r in reasons if r != "class uncertain"]
-            if not self.scene.is_stable(now):
+            if not self.scene.is_stable(now) and not self._locked_before_arm_moved(track):
                 reasons.append(self.scene.describe(now))
             (xy, z, place), robot_problems = self._robot_check(track)
+            reasons += self._pipeline_distance(xy)
             self.targets[track.track_id] = {"xy": xy, "wire": self._preview(track, xy, z, place),
                                             "reasons": reasons + (robot_problems if self.real_robot else [])}
             if self.real_robot:
@@ -264,6 +347,22 @@ class PickManager:
         else:
             ok.sort(key=lambda t: (t.locked_at, t.track_id))
         return ok
+
+    def _locked_before_arm_moved(self, track: Any) -> bool:
+        """Pipeline: while the robot works, the arm keeps the scene 'busy'. A product locked
+        (and not moved since) before the arm started may still be queued; anything that
+        appeared or moved during the motion waits until the scene is stable again."""
+        return (self.depth > 1 and self.robot_busy and self.busy_since is not None
+                and track.locked_at is not None and track.locked_at < self.busy_since)
+
+    def _pipeline_distance(self, xy: tuple[float, float] | None) -> list[str]:
+        if self.depth == 1 or xy is None:
+            return []
+        limit = self.config.pipeline_min_distance_mm
+        for job in self.pending:
+            if job.robot_xy is not None and math.dist(xy, job.robot_xy) < limit:
+                return [f"within {limit:g} mm of job #{job.job_id}"]
+        return []
 
     def _robot_check(self, track: Any) -> tuple[tuple, list[str]]:
         u, v = track.locked_centroid
@@ -340,54 +439,100 @@ class PickManager:
             return
         self.attempts[track.track_id] = self.attempts.get(track.track_id, 0) + 1
         if not self.expect_ack:
-            job.state, job.acked_at = EXECUTING, now
+            job.state, job.acked_at, job.started_at = EXECUTING, now, now
+        if not self.inflight:
+            self.busy_since = now
         self.jobs.append(job)
-        self.active = job
+        self.inflight.append(job)
+        queued = len(self.inflight) > 1
         self.message = (f"job #{job.job_id}: ID {track.track_id} {track.class_name} sent"
+                        + (" (queued behind #%d)" % self.inflight[0].job_id if queued else "")
                         + (f" [DRY-RUN warnings: {len(job.warnings)}]" if job.warnings else ""))
         self._emit(now, "sent", job, message=job.wire)
 
+    def _job_for(self, event: RobotEvent) -> PickJob | None:
+        """The in-flight job a reply belongs to (by seq if the protocol has one, else by order)."""
+        if event.seq is not None:
+            return next((j for j in self.inflight if j.job_id == event.seq), None)
+        if event.kind == ACK and self.link.is_queued_reply(event):
+            return next((j for j in self.inflight if j.state == SENT), None)
+        return self.inflight[0]
+
     def _on_link_event(self, event: RobotEvent, now: float) -> None:
-        job = self.active
         self.last_robot_line = event.raw
         if event.kind not in (ACK, DONE, ERROR):
             # Plain firmware output (boot log, help, warnings): always logged and shown.
-            self._emit(now, "robot_says", job, message=event.raw)
+            self._emit(now, "robot_says", self.active, message=event.raw)
             return
-        if job is None or (event.seq is not None and event.seq != job.job_id):
-            self._emit(now, f"robot_{event.kind.lower()}_ignored", job, message=event.raw)
-            return
-        if event.kind == ERROR:
-            self._finish(job, FAILED_ROBOT_ERROR, now, event.raw)
+        job = self._job_for(event) if self.inflight else None
+        if event.kind == ERROR and self.pending and (job is not None or event.seq is None):
+            # The firmware drops its queue on most errors: nothing in flight is trusted any more.
+            # Jobs already DONE keep their camera check.
+            for j in list(self.inflight):
+                self._finish(j, FAILED_ROBOT_ERROR, now, event.raw)
             self.auto, self.paused = False, True
-        elif event.kind == ACK and job.state == SENT:
-            job.state, job.acked_at = EXECUTING, now
-            self._emit(now, "ack", job, message=event.raw)
-        elif event.kind == DONE and job.state in (SENT, EXECUTING):
-            job.state, job.done_at = VERIFYING, now
-            self.message = f"job #{job.job_id}: robot DONE, verifying"
-            self._emit(now, "done", job, message=event.raw)
+            self.message = f"robot error: {event.raw} - auto OFF, paused"
+            self._emit(now, "robot_error", self.active, message=event.raw)
+            return
+        if job is None:
+            self._emit(now, f"robot_{event.kind.lower()}_ignored", self.active, message=event.raw)
+            return
+        if event.kind == ACK and self.link.is_queued_reply(event):
+            if job.state == SENT:
+                job.state, job.acked_at = QUEUED, now
+                self._emit(now, "queued", job, message=event.raw)
+            else:
+                self._emit(now, "robot_ack_ignored", job, message=event.raw)
+        elif event.kind == ACK:
+            if job is self.inflight[0] and job.state in (SENT, QUEUED):
+                job.state, job.started_at = EXECUTING, now
+                job.acked_at = job.acked_at or now
+                self._emit(now, "ack", job, message=event.raw)
+            else:
+                self._emit(now, "robot_ack_ignored", job, message=event.raw)
+        elif event.kind == DONE:
+            if job is self.inflight[0] and job.state in ROBOT_STATES:
+                self._robot_done(job, now, "done", event.raw)
+            else:
+                self._emit(now, "robot_done_ignored", job, message=event.raw)
+
+    def _robot_done(self, job: PickJob, now: float, event: str, message: str) -> None:
+        self.inflight.remove(job)
+        job.state, job.done_at = VERIFYING, now
+        self.verifying.append(job)
+        if self.inflight:
+            self.inflight[0].head_at = now     # the firmware starts the queued command now
+        self.message = f"job #{job.job_id}: robot DONE, verifying"
+        self._emit(now, event, job, message=message)
 
     def _check_timeouts(self, now: float) -> None:
-        job = self.active
-        if job is None:
+        if not self.inflight:
             return
-        if job.state == EXECUTING and self.assume_done_after_s and \
-                now - (job.acked_at or job.created_at) >= self.assume_done_after_s:
-            job.state, job.done_at = VERIFYING, now
-            self.message = f"job #{job.job_id}: no DONE reply configured, assumed done - verifying"
-            self._emit(now, "assumed_done", job, message=f"after {self.assume_done_after_s:.1f}s")
+        head = self.inflight[0]
+        if head.state == EXECUTING and self.assume_done_after_s and \
+                now - (head.started_at or head.acked_at or head.created_at) >= self.assume_done_after_s:
+            self._robot_done(head, now, "assumed_done", f"after {self.assume_done_after_s:.1f}s")
+            self.message = f"job #{head.job_id}: no DONE reply configured, assumed done - verifying"
             return
-        if job.state == SENT and self.ack_timeout_s and now - job.created_at > self.ack_timeout_s:
-            self._finish(job, TIMEOUT, now, f"no ACK within {self.ack_timeout_s:.1f}s")
-        elif job.state == EXECUTING and self.done_timeout_s and \
-                now - (job.acked_at or job.created_at) > self.done_timeout_s:
-            self._finish(job, TIMEOUT, now, f"no DONE within {self.done_timeout_s:.1f}s")
-        else:
+        reason, job = None, None
+        for j in self.inflight:
+            if j.state == SENT and self.ack_timeout_s and now - j.created_at > self.ack_timeout_s:
+                reason, job = f"no ACK within {self.ack_timeout_s:.1f}s", j
+            elif j is head and j.state == QUEUED and j.head_at is not None and self.ack_timeout_s \
+                    and now - j.head_at > self.ack_timeout_s:
+                reason, job = f"queued command did not start within {self.ack_timeout_s:.1f}s", j
+            elif j.state == EXECUTING and self.done_timeout_s and \
+                    now - (j.started_at or j.acked_at or j.created_at) > self.done_timeout_s:
+                reason, job = f"no DONE within {self.done_timeout_s:.1f}s", j
+            if reason:
+                break
+        if reason is None:
             return
+        for j in list(self.inflight):
+            self._finish(j, TIMEOUT, now, reason if j is job else f"cancelled: job #{job.job_id} {reason}")
         self.auto, self.paused = False, True
 
-    def _verify(self, seen_at: float, tracks: Iterable[Any], now: float | None = None) -> None:
+    def _verify(self, job: PickJob, seen_at: float, tracks: Iterable[Any], now: float | None = None) -> None:
         """After DONE + settle time, the product must be absent from the pick spot.
 
         ``seen_at`` is when the analysed frame was captured. The decision needs at least
@@ -395,7 +540,6 @@ class PickManager:
         is extended (up to 3x) instead of calling an unseen spot "empty".
         """
         now = seen_at if now is None else now
-        job = self.active
         cfg = self.config
         start = job.done_at + cfg.verify_settle_s
         if seen_at < start:
@@ -419,11 +563,54 @@ class PickManager:
             self.picked_ids.add(job.track_id)
             self._finish(job, PICKED, now, "pick spot empty after robot DONE")
 
+    def _watch(self, now: float, tracks: Iterable[Any]) -> None:
+        """Pipeline: a PICKED spot is checked again while the arm works elsewhere. A product
+        seen there (or the same track still on the plate) means the pick missed: retry it."""
+        if not self.watching:
+            return
+        cfg = self.config
+        arm = [j.pixel for j in self.inflight]          # where the effector is going / working
+        still = []
+        for job in self.watching:
+            if now > job.watch_until:
+                continue
+            back = None
+            for t in tracks:
+                if t.state != LOCKED or not t.observed_this_update or t.locked_at is None:
+                    continue
+                if now - t.locked_at < cfg.min_lock_age_s or t.last_seen <= job.done_at + cfg.verify_settle_s:
+                    continue
+                if (t.lock_confidence or {}).get("mean", t.confidence) < cfg.min_lock_confidence:
+                    continue
+                if t.track_id != job.track_id and \
+                        math.dist(t.current_centroid, job.pixel) > cfg.verify_radius_px:
+                    continue
+                if any(math.dist(t.current_centroid, p) <= cfg.exclusion_radius_px for p in arm):
+                    continue
+                back = t
+                break
+            if back is None:
+                still.append(job)
+                continue
+            job.state, job.message = FAILED_STILL_PRESENT, f"product seen again after pick (ID {back.track_id})"
+            self.picked_ids.discard(job.track_id)
+            self.zones = [z for z in self.zones if z.reason != f"job #{job.job_id}"]
+            self.message = f"job #{job.job_id} ID {job.track_id}: MISSED - {job.message}, will retry"
+            self._emit(now, "pick_missed", job, message=job.message)
+        self.watching = still
+
     def _finish(self, job: PickJob, state: str, now: float, message: str) -> None:
         job.state, job.finished_at, job.message = state, now, message
-        self.zones.append(ExclusionZone(job.pixel, self.config.exclusion_radius_px,
-                                        now + self.config.post_pick_exclusion_s, f"job #{job.job_id}"))
-        self.active = None
+        for jobs in (self.inflight, self.verifying):
+            if job in jobs:
+                jobs.remove(job)
+        if not (state == FAILED_STILL_PRESENT and self.depth > 1):
+            # pipeline: a product seen still there is simply retried; no zone around it
+            self.zones.append(ExclusionZone(job.pixel, self.config.exclusion_radius_px,
+                                            now + self.config.post_pick_exclusion_s, f"job #{job.job_id}"))
+        if state == PICKED and self.depth > 1 and self.config.watch_after_pick_s > 0:
+            job.watch_until = now + self.config.watch_after_pick_s
+            self.watching.append(job)
         self.message = f"job #{job.job_id} ID {job.track_id}: {state} - {message}"
         self._emit(now, state.lower(), job, message=message)
 
@@ -435,8 +622,8 @@ class PickManager:
                 tags[job.track_id] = "PICKED"
             elif not job.active:
                 tags[job.track_id] = f"{job.state} x{self.attempts.get(job.track_id, 0)}"
-        if self.active is not None:
-            tags[self.active.track_id] = f"TARGET #{self.active.job_id} {self.active.state}"
+        for job in self.pending:
+            tags[job.track_id] = f"TARGET #{job.job_id} {job.state}"
         if self.next_candidate is not None and self.next_candidate not in tags:
             tags[self.next_candidate] = "NEXT"
         return tags
@@ -448,10 +635,11 @@ class PickManager:
             flags.append("PAUSED")
         if self.estopped:
             flags.append("E-STOP")
+        if self.depth > 1:
+            flags.append(f"PIPELINE {self.depth}")
         lines = [f"ROBOT {mode} | {' | '.join(flags)} | {self.scene.describe(now)}",
                  f"Calibration: {self.transform.message(self._frame_size)}"]
-        if self.active is not None:
-            j = self.active
+        for j in self.pending:
             xy = "X/Y n/a" if j.robot_xy is None else f"X {j.robot_xy[0]:.1f} Y {j.robot_xy[1]:.1f} mm"
             lines.append(f"Job #{j.job_id}: ID {j.track_id} {j.class_name} {j.state} "
                          f"{now - j.created_at:.1f}s  pixel {j.pixel}  {xy}")

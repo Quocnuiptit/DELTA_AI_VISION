@@ -48,10 +48,15 @@ class PickSafetyConfig:
     verify_window_s: float = 2.0
     verify_radius_px: float = 40.0
     verify_min_hits: int = 2
-    max_auto_attempts: int = 1
+    max_auto_attempts: int | None = 1          # None = retry until the product is gone
     max_manual_attempts: int = 3
     selection_order: str = "oldest_lock"
     dry_run_motion_s: float = 4.0
+    # Pipeline (needs a robot link that queues: protocol.queued_pattern / dry-run):
+    pipeline_depth: int = 1                    # 1 = one command at a time; 2 = one running + one queued
+    pipeline_min_distance_mm: float = 40.0     # queued product at least this far from the others in flight
+    watch_after_pick_s: float = 6.0            # pipeline: PICKED spot still watched; product back -> retry
+    stop_when_empty_s: float = 0.0             # auto OFF after the ROI stayed empty this long (0 = never)
 
     def __post_init__(self) -> None:
         for f in fields(self):
@@ -60,8 +65,10 @@ class PickSafetyConfig:
                 raise ValueError(f"{f.name} must be non-negative")
         if self.selection_order not in ("oldest_lock", "left_to_right", "top_to_bottom"):
             raise ValueError("selection_order must be oldest_lock, left_to_right or top_to_bottom")
-        if self.verify_min_hits < 1 or self.max_auto_attempts < 0 or self.max_manual_attempts < 1:
+        if self.verify_min_hits < 1 or self.max_manual_attempts < 1:
             raise ValueError("verify_min_hits >= 1, max_auto_attempts >= 0, max_manual_attempts >= 1")
+        if self.pipeline_depth not in (1, 2):
+            raise ValueError("pipeline_depth must be 1 or 2 (the firmware queues one command)")
         if self.verify_radius_px <= 0 or self.exclusion_radius_px <= 0:
             raise ValueError("verify_radius_px and exclusion_radius_px must be positive")
 
