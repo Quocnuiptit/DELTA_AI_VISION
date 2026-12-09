@@ -1,0 +1,19 @@
+# Moi truong Python: tao lai bang chay.bat (requirements.txt)
+# va pip install -r requirements_ai.txt -> khong dua len git
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Nhat ky moi phien chay (logs/nhat_ky_*.txt), main.py tu tao lai thu muc
+logs/
+
+# Bien moi truong / thiet lap rieng cua tung may
+.env
+.vscode/*
+!.vscode/extensions.json
+.claude/settings.local.json
+
+# Rac he dieu hanh
+Thumbs.db
+desktop.ini
