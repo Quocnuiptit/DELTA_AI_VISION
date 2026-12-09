@@ -243,7 +243,9 @@ class MainWindow(QMainWindow):
         self.robot_tam_dung = None    # sau STOPPED: {"viec": "PICK"/"MOVE"/"HOME", "giu_vat": bool}
         self.robot_dang_home = False  # dang in cac dong [HOME] ... (cho READY)
         self.cho_robot_ranh = False   # True: bat tu dong cho AI khi robot lam xong viec dang do (sau RESUME)
-        self.hinh_dang_gap = None     # "TRON"/... cua lenh phan loai dang chay -> cong bo dem khi DONE PICK
+        # "TRON"/... cua cac lenh phan loai robot chua bao xong, theo thu tu gui (firmware chay 1 lenh +
+        # xep hang 1 lenh, xong theo dung thu tu) -> moi DONE PICK cong bo dem cho hinh dau hang
+        self.hinh_cho_dem = deque()
         self.hieu_chuan = None        # ket qua kiem tra hieu chuan tu module AI (None: module khong ho tro)
         self.dang_ngat = False        # True: da gui HOME truoc khi ngat, dang cho ACK
         self.dong_sau_ngat = False    # True: nguoi dung dong cua so khi dang ket noi -> ngat xong thi dong
@@ -637,7 +639,7 @@ class MainWindow(QMainWindow):
                 muc["khoa_stm32"] = PHAN_HOI_STM32.get(ten, ("ACK " + ten,))
                 muc["han_stm32"] = HAN_CHO_STM32_S.get(ten, self.cho_ack_s)
                 if ten in HINH:
-                    self.hinh_dang_gap = ten          # dem khi robot bao DONE PICK
+                    self.hinh_cho_dem.append(ten)     # dem khi robot bao DONE PICK
             if muc["ai"] and self._ai_con_song():
                 self.ai_worker.gui_lenh(muc["ai"])
                 muc["cho"].add("AI")
@@ -678,8 +680,8 @@ class MainWindow(QMainWindow):
             return
         muc["cho"].discard("STM32")
         self.ghi("                    ✗ %s thất bại: %s" % (muc["stm32"], dong))
-        if muc["stm32"].split()[0].upper() in HINH:
-            self.hinh_dang_gap = None
+        if muc["stm32"].split()[0].upper() in HINH and self.hinh_cho_dem:
+            self.hinh_cho_dem.pop()                   # lenh vua gui bi tu choi: khong cho DONE cua no
         if not muc["cho"]:
             self._xong_lenh(muc)
 
@@ -776,7 +778,8 @@ class MainWindow(QMainWindow):
         self.cap_nhat_vi_tri()
         self.hang_lenh.clear(); self.dang_cho = None; self.ai_san_sang = False
         self.robot_tam_dung, self.robot_dang_home = None, False
-        self.cho_robot_ranh, self.hinh_dang_gap = False, None
+        self.cho_robot_ranh = False
+        self.hinh_cho_dem.clear()
         self.hang_nhan = queue.Queue()
         self.reader = SerialReader(self.ser, self.hang_nhan)
         self.reader.mat_ket_noi.connect(lambda e: self.ngat_ket_noi("Mất kết nối: %s" % e, loi=True))
@@ -986,6 +989,8 @@ class MainWindow(QMainWindow):
             self.cho_robot_ranh = False             # robot loi -> khong tu bat tu dong
             if hoa.startswith("ERR HOME"):
                 self.robot_dang_home = False
+            if not lenh_cho:                        # loi tu phat (vd ERR LIMIT): firmware huy viec + hang doi
+                self.hinh_cho_dem.clear()
 
         if self.ai_worker is not None:              # moi dong (ACK/DONE/ERR...) cho module AI theo doi job
             self.ai_worker.gui_dong_stm32(dong)
@@ -1000,6 +1005,8 @@ class MainWindow(QMainWindow):
                                    "giu_vat": "DANG GIU VAT: CO" in hoa}
             self.robot_dang_home = False
             self.cho_robot_ranh = False
+            while len(self.hinh_cho_dem) > 1:      # "hang doi: da huy": chi con viec dang do (RESUME lam tiep)
+                self.hinh_cho_dem.pop()
             if lenh_cho != "STOP":                  # PC khong gui STOP -> nut STOP tren mach (hoac '!')
                 self.bam_nut("STOP")
         elif hoa.startswith("[RESUME]"):
@@ -1013,6 +1020,7 @@ class MainWindow(QMainWindow):
                     self.ghi("                    robot làm tiếp việc dở, xong mới bật tự động cho AI")
         elif hoa.startswith("[CANCEL]") or hoa.startswith("OK (KHONG CO VIEC"):
             self.robot_tam_dung = None
+            self.hinh_cho_dem.clear()               # viec dang do bi huy: khong con DONE PICK nao
         elif hoa.startswith("[HOME]") and not self.robot_dang_home:
             self.robot_dang_home = True
             self.robot_tam_dung = None
@@ -1021,12 +1029,13 @@ class MainWindow(QMainWindow):
         if ten == "READY":
             self.robot_dang_home = False
             self.robot_tam_dung = None
+            self.hinh_cho_dem.clear()               # HOME xong: robot khong con lenh nao
         if hoa.startswith("DONE PICK"):             # chi DONE PICK la xong (DONE PLACE/UP/SORT thi chua)
             self.robot_tam_dung = None
-            if self.hinh_dang_gap in self.so_san_pham:
-                self.so_san_pham[self.hinh_dang_gap] += 1
-                self.lblSoLuong[self.hinh_dang_gap].setText(str(self.so_san_pham[self.hinh_dang_gap]))
-            self.hinh_dang_gap = None
+            hinh = self.hinh_cho_dem.popleft() if self.hinh_cho_dem else None   # lenh cu nhat xong truoc
+            if hinh in self.so_san_pham:
+                self.so_san_pham[hinh] += 1
+                self.lblSoLuong[hinh].setText(str(self.so_san_pham[hinh]))
         if self.cho_robot_ranh and (hoa.startswith("DONE PICK") or hoa.startswith("DONE MOVE") or ten == "READY"):
             self.cho_robot_ranh = False
             self.ghi("                    robot đã xong việc dở -> bật tự động cho AI")

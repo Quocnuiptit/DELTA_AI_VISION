@@ -204,8 +204,7 @@ class ModuleAI:
         if self.session is not None:
             mgr = self.session.manager
             vung = [(z.center_px, z.radius_px, False) for z in mgr.zones]
-            if mgr.active is not None:
-                vung.append((mgr.active.pixel, mgr.config.exclusion_radius_px, True))
+            vung += [(j.pixel, mgr.config.exclusion_radius_px, True) for j in mgr.pending]
             dong_tt = mgr.status_lines(perf_counter())
             dong_tt[-1] = "Nut tren mach: START = tu dong | STOP = dung khan | HOME = tat tu dong"
             da_giac = None if mgr.roi is None else mgr.roi.polygon_px
@@ -266,10 +265,10 @@ class ModuleAI:
             tu_dong = "Tự động: BẬT" + (" (tạm dừng)" if mgr.paused else "")
         else:
             tu_dong = "Tự động: TẮT"
-        job = mgr.active
-        viec = {"SENT": "đã gửi, chờ ACK", "EXECUTING": "robot đang gắp, chờ DONE",
-                "VERIFYING": "đang kiểm tra bằng camera"}.get(job.state, job.state) if job else ""
-        return tu_dong + (f"  |  Lệnh #{job.job_id}: {viec}" if job else "")
+        ten_tt = {"SENT": "đã gửi, chờ ACK", "QUEUED": "xếp hàng trong robot", "EXECUTING": "robot đang gắp",
+                  "VERIFYING": "camera đang kiểm tra"}
+        viec = "  |  ".join(f"Lệnh #{j.job_id}: {ten_tt.get(j.state, j.state)}" for j in mgr.pending)
+        return tu_dong + (f"  |  {viec}" if viec else "")
 
     # ---------------- hieu chuan ----------------
     def yeu_cau_kiem_tra(self):
@@ -365,7 +364,7 @@ class ModuleAI:
     def dong(self):
         if self.session is not None:
             mgr = self.session.manager
-            if mgr.active is not None and mgr.active.state in ("SENT", "EXECUTING"):
+            if mgr.robot_busy:                       # con lenh tren robot (dang chay / xep hang)
                 mgr.emergency_stop(perf_counter())
             self.session.close()
             self.session = None
