@@ -4,13 +4,13 @@ Hiệu chuẩn là phép đổi tọa độ của sản phẩm từ **pixel trê
 
 ## 1. Các file liên quan
 
-Tất cả nằm trong `DELTA_AI_VISION/`.
+Tất cả nằm trong thư mục gốc của repo `DELTA_AI_VISION/` (thư mục cha của `pc_app/`).
 
 | File | Nội dung | Tạo bằng |
 |---|---|---|
 | `calibration/homography.json` | Phép đổi pixel → mm (file chính) | `tools/recalibrate.py` hoặc nút **Áp dụng hiệu chỉnh** |
 | `calibration/points.json` | Vị trí các mốc trên ảnh lúc hiệu chuẩn, dùng làm chuẩn để so | như trên |
-| `calibration/camera_position.json` | Vị trí ống kính đo bằng thước, dùng để bù chiều cao sản phẩm 19 mm | `tools/recalibrate.py --camera-mm X Y H` |
+| `calibration/camera_position.json` | Vị trí ống kính đo bằng thước, dùng để bù chiều cao sản phẩm (`product_height_mm` trong `config/robot_config.json`, hiện 15 mm) | `tools/recalibrate.py --camera-mm X Y H` |
 | `calibration/lens_estimated.json` | Mô hình méo ống kính (ước lượng tự động) | `tools/recalibrate.py` |
 | `config/workspace_roi.json` | Vùng gắp, tính bằng **pixel** (khung xanh lá trên ảnh) | `tools/define_roi.py` |
 | `calibration/history/<thời gian>/` | Bản cũ, tự chép ra trước mỗi lần ghi đè | tự động |
@@ -67,7 +67,7 @@ Không cần robot chạy, mất khoảng 2 phút.
 1. Trong pc_app bấm **Ngắt kết nối**, vì công cụ hiệu chuẩn cần dùng camera.
 2. Mở PowerShell:
    ```powershell
-   cd "D:\Đồ Án\DELTA_AI_VISION"
+   cd <thư mục repo DELTA_AI_VISION>
    .\.venv\Scripts\Activate.ps1
    python tools/recalibrate.py --click
    ```
@@ -85,7 +85,7 @@ python tools/define_roi.py
 Click trái từng góc vùng gắp (nếu đã hiệu chuẩn, vùng làm việc của robot được vẽ màu xanh dương để tham khảo), **S** để lưu, **Q** để thoát. Sau đó kết nối lại pc_app.
 
 ### E. Đã dời camera vài cm, hoặc đổi độ cao camera
-Vị trí ống kính dùng để bù chiều cao sản phẩm (19 mm) đã sai. Đo lại vị trí ống kính bằng thước, tính bằng mm trong hệ trục robot: X, Y và độ cao H so với mặt tấm mica.
+Vị trí ống kính dùng để bù chiều cao sản phẩm (`product_height_mm`) đã sai. Đo lại vị trí ống kính bằng thước, tính bằng mm trong hệ trục robot: X, Y và độ cao H so với mặt tấm mica.
 ```powershell
 python tools/recalibrate.py --camera-mm X Y H
 ```
@@ -115,8 +115,8 @@ Mỗi lần ghi đè, bản cũ được chép vào `DELTA_AI_VISION/calibration
 
 ## 8. Khi nét vẽ trên tấm mica đã bị xóa (ví dụ lúc bảo vệ đồ án)
 
-Không còn mốc thì kiểm tra hiệu chuẩn luôn báo **Không đạt**. Chạy pc_app với tùy chọn bỏ qua:
+Không còn mốc thì kiểm tra hiệu chuẩn luôn báo **Không đạt**. Chạy pc_app với tùy chọn bỏ qua (từ thư mục gốc repo):
 ```powershell
-.\chay.bat --bo-kiem-tra-hieu-chuan
+.\pc_app\chay.bat --bo-kiem-tra-hieu-chuan
 ```
 Khung HIỆU CHUẨN sẽ báo đỏ "KHÔNG kiểm tra hiệu chuẩn": robot gắp theo bản hiệu chuẩn đang lưu mà không được xác nhận. Vì vậy, hãy kiểm tra **OK** ngay trước khi xóa nét vẽ, và không chạm vào camera sau đó.

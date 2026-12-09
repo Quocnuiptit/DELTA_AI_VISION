@@ -1,4 +1,5 @@
-PySide6
-pyserial
-numpy
-opencv-python
+# Giao dien pc_app (cai cung requirements_ai.txt vao .venv o goc repo - chay.bat tu lam lan dau).
+PySide6==6.12.1
+pyserial==3.5
+numpy==2.5.5
+opencv-python==5.1.0.95

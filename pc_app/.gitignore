@@ -1,5 +1,5 @@
-# Moi truong Python: tao lai bang chay.bat (requirements.txt)
-# va pip install -r requirements_ai.txt -> khong dua len git
+# Moi truong Python: .venv o goc repo do chay.bat tao (requirements_ai.txt + requirements.txt)
+# -> khong dua len git
 .venv/
 venv/
 __pycache__/

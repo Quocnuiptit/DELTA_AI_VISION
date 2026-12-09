@@ -1,5 +1,7 @@
 # DELTA_AI_VISION
 
+> **Mới pull repo về? Đọc [HUONG_DAN_CAI_DAT.md](HUONG_DAN_CAI_DAT.md) trước.** Hướng dẫn gồm: cài đặt (Python 3.13, `pc_app\chay.bat`), lấy file model, dùng giao diện vận hành `pc_app/` và xử lý lỗi thường gặp.
+
 Project Windows/VS Code cho nhận diện circle, square, triangle bằng RF-DETR Seg Small V6 từ webcam. Task hiện tại hiển thị segmentation mask, bounding box, confidence, centroid và tọa độ pixel `(u, v)` theo ảnh gốc. Chưa chuyển sang tọa độ robot, kết nối STM32 hoặc điều khiển cơ cấu.
 
 Class ID cố định: `0=circle`, `1=square`, `2=triangle`. Đặt checkpoint đã fine-tune tại `weights/checkpoint_best_ema.pth`. Project không tải checkpoint thay thế và không huấn luyện model.

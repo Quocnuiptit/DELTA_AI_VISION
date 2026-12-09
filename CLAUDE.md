@@ -12,6 +12,8 @@ Hard constraints from the README:
 - `rfdetr` is pinned to `==1.12.1`. PyTorch and TorchVision are installed separately to match the machine's CPU or CUDA setup and are not listed in `requirements.txt`.
 - Install packages only into the project `.venv`, never into the global Python.
 
+The operator GUI lives in [pc_app/](pc_app/). It is a PySide6 app that imports `src/` from this repo as a library and owns the STM32 COM port, and it has its own [pc_app/CLAUDE.md](pc_app/CLAUDE.md). Both share the repo-root `.venv`. The pinned versions are in `pc_app/requirements_ai.txt` and `pc_app/requirements.txt`, and `pc_app\chay.bat` creates the venv on first run. The teammate setup guide is [HUONG_DAN_CAI_DAT.md](HUONG_DAN_CAI_DAT.md). Renaming the `PickManager` or tracker attributes that `pc_app/ai_delta.py` reads breaks the GUI.
+
 ## Commands (PowerShell, from the project root, with `.venv` activated)
 
 ```powershell

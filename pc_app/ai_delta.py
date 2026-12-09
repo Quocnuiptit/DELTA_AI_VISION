@@ -40,7 +40,9 @@ import cv2
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
-DELTA = Path(os.environ.get("DELTA_AI_VISION", HERE.parent / "DELTA_AI_VISION")).resolve()
+# pc_app nam trong repo DELTA_AI_VISION -> code AI o thu muc cha. Bien moi truong DELTA_AI_VISION ghi de
+# (vd tro toi ban sao de thu nghiem, khong dung vao hieu chuan that).
+DELTA = Path(os.environ.get("DELTA_AI_VISION", HERE.parent)).resolve()
 if str(DELTA) not in sys.path:
     sys.path.insert(0, str(DELTA))
 
@@ -101,8 +103,12 @@ class ModuleAI:
 
     def __init__(self, cam_index=0):
         if not (DELTA / "src" / "detector.py").is_file():
-            raise FileNotFoundError("Không thấy code AI ở %s. Đặt thư mục DELTA_AI_VISION cạnh pc_app "
+            raise FileNotFoundError("Không thấy code AI ở %s. pc_app phải nằm trong repo DELTA_AI_VISION "
                                     "(hoặc đặt biến môi trường DELTA_AI_VISION)." % DELTA)
+        if not (DELTA / "weights" / "checkpoint_best_ema.pth").is_file():
+            raise FileNotFoundError("Chưa có file model %s (không có trên git, xin file từ nhóm - xem "
+                                    "HUONG_DAN_CAI_DAT.md). Chạy thử không cần model: chay.bat --ai ai_gia"
+                                    % (DELTA / "weights" / "checkpoint_best_ema.pth"))
         from src.camera import CameraConfig, USBCamera
         from src.detector import ProductDetector
         from src.exclusion import load_exclusion

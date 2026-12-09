@@ -2,7 +2,7 @@
 """Delta Sorter - giao dien giam sat va dieu khien (ban don gian).
 
 Chay:
-    python main.py                      # mac dinh: module that (ai_delta.py -> ../DELTA_AI_VISION)
+    python main.py                      # mac dinh: module that (ai_delta.py -> repo DELTA_AI_VISION = thu muc cha)
     python main.py --ai ai_gia          # module AI gia lap (thu khi chua co camera/model)
 Tren giao dien: chon Cong, Camera, Baud -> bam Ket noi -> mo cong COM + camera, hien anh,
 roi tu gui "HOME" cho module AI. Khi ngat ket noi, gui "HOME" cho module AI truoc khi dong cong.
@@ -1106,7 +1106,7 @@ def main():
     ap.add_argument("--fullscreen", action="store_true", help="mo toan man hinh (Esc de thoat)")
     ap.add_argument("--ai", default="ai_delta",
                     help="ten file module AI (khong co .py), co class ModuleAI. Mac dinh ai_delta = code DELTA_AI_VISION "
-                         "(thu muc nam canh pc_app); ai_gia = module gia lap")
+                         "(thu muc cha cua pc_app); ai_gia = module gia lap")
     ap.add_argument("--bo-kiem-tra-hieu-chuan", action="store_true",
                     help="KHONG kiem tra hieu chuan tren net ve tam mica (vd net ve da xoa luc bao ve do an); "
                          "robot gap theo ban hieu chuan dang luu ma khong xac nhan")

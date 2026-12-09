@@ -1,9 +1,10 @@
-# Thu vien cho module AI that (ai_delta.py -> DELTA_AI_VISION).
-# Phien ban theo .venv cua du an (Python 3.13.9, torch 2.15.0+cpu). Cai tay 1 lan (chay.bat khong tu cai).
-# Cai tay: .venv\Scripts\python -m pip install -r requirements_ai.txt
+# Thu vien cho module AI that (ai_delta.py -> code AI o thu muc cha) + cong cu/test cua repo.
+# Phien ban da chay that: Python 3.13.9, torch 2.15.0 CPU (khong can GPU).
+# chay.bat tu cai lan dau vao ..\.venv. Cai tay (tu goc repo):
+#   .venv\Scripts\python -m pip install -r pc_app\requirements_ai.txt -r pc_app\requirements.txt
 --extra-index-url https://download.pytorch.org/whl/cpu
-torch==2.15.0+cpu
-torchvision==0.29.2+cpu
+torch==2.15.0
+torchvision==0.29.2
 annotated_doc==0.0.7
 annotated_types==0.8.0
 anyio==4.16.0
