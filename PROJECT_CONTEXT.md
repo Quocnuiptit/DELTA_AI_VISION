@@ -1,16 +1,67 @@
 # PROJECT CONTEXT – DELTA_AI_VISION
-## Bối cảnh dự án, kiến trúc và trạng thái hoàn thành Task 1 & Task 2
+## Bối cảnh dự án, kiến trúc và trạng thái (cập nhật 2026-12-13)
 
-**Project:** DELTA_AI_VISION  
-**Application:** Computer Vision for Delta Robot Pick-and-Place  
-**AI Model:** RF-DETR Seg Small V6  
-**Programming Language:** Python  
-**Development Environment:** Windows + Visual Studio Code  
-**Camera:** USB Webcam 1080p  
-**Robot Controller:** STM32F103  
-**Current Status:** Task 1 và Task 2 đã hoàn thành, đang chuẩn bị triển khai Task 3.
+**Project:** DELTA_AI_VISION
+**Application:** Computer Vision for Delta Robot Pick-and-Place
+**AI Model (mặc định từ 2026-12-09):** YOLO11s-Seg V7 (`weights/yolo11s_seg_v7.pt`); RF-DETR Seg Small còn dùng được bằng `--model rfdetr`
+**Programming Language:** Python 3.13.9
+**Development Environment:** Windows 11 + Visual Studio Code
+**Camera:** USB Webcam 1080p
+**Máy chạy:** Lenovo 20WNS1LL00, Intel Core i7-1165G7 (4 nhân / 8 luồng, 2,8 GHz), RAM 16 GB, chạy CPU
+**Robot Controller:** STM32F103C8T6
+**Current Status:** Task 1–6 đã chạy trên phần cứng thật; Task 7 đã có các phiên gắp thật ngày 03/12, 08/12 và 11/12. Xem PHẦN 0 ngay bên dưới.
 
-> Ghi chú hiện trạng (2026-12-01): Chưa có tọa độ thực tế của robot khi gắp sản phẩm, nên hiện tại chỉ thử nghiệm khả năng nhận diện của model AI. Chưa thể hiệu chuẩn tọa độ pixel sang tọa độ robot (Task 4 bị chặn cho đến khi có số đo thực tế).
+> Các phần I–IX bên dưới được viết ngày 2026-12-01, khi dự án mới xong Task 2 với RF-DETR V6. Phần mô tả kiến trúc và nguyên tắc vẫn đúng. Riêng trạng thái, model và các mục "chưa triển khai" đã cũ: **PHẦN 0 là trạng thái hiện hành.**
+
+---
+
+# PHẦN 0. TRẠNG THÁI HIỆN HÀNH (2026-12-13)
+
+## 0.1 Phần mềm
+
+| Task | Nội dung | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| 1 | Camera (USB, DSHOW, MJPG, yêu cầu 1920×1080 @ 30 FPS) | Xong | `config/camera_config.json` |
+| 2 | Nhận dạng + phân đoạn | Xong. Mặc định YOLO11s-Seg V7 từ 09/12 | `src/yolo_detector.py`, `src/models.py`; so sánh trên CPU: YOLO ~57 ms, RF-DETR ~285 ms/khung (`tools/compare_models.py`) |
+| 3 | Theo dõi, khóa tọa độ pixel | Đã chạy thật trong các phiên gắp | `src/tracking.py`, `config/tracking_config.json`. Ngưỡng riêng circle 0,35 (chỉnh theo RF-DETR) đã bỏ ngày 14/12/2026; cả ba lớp dùng 0,5. Nên ghi track log với YOLO khi chạy thật |
+| 4 | Hiệu chuẩn, Homography | Đã hiệu chuẩn thật bằng các mốc vẽ trên tấm mica | Bản hiện hành 11/12 11:17: 18 điểm fit + 4 điểm kiểm tra; fit RMS 0,85 mm (max 2,03); kiểm tra RMS 1,49 mm (max 1,74). Ống kính: k1/k2 ước lượng từ đường thẳng trên tấm mica (`lens_estimated.json`, không dùng bàn cờ). Vị trí camera đo bằng thước (thị sai, h = 15 mm). Kiểm tra khi khởi động ngày 11/12: OK, lệch 0,2–0,6 mm |
+| 5 | An toàn, quy trình gắp | Đã chạy thật | `src/safety.py`, `src/pick_manager.py`; pipeline 2 lệnh; gắp lại đến khi vùng ROI không còn sản phẩm |
+| 6 | Giao tiếp STM32 | Đã chạy thật | COM3, 115200 baud, kết thúc dòng CR; giao thức theo `docs/LOG_PHAN_HOI_LENH_UART.md` |
+| 7 | Tích hợp robot | Đang thử nghiệm | Log `logs/picks_*.csv` (xem 0.3) |
+| GUI | Giao diện PySide6 `pc_app/` | Đã gộp vào repo 09/12 | `pc_app/CLAUDE.md`, `HUONG_DAN_CAI_DAT.md` |
+
+Quyết định đã chốt (13/12):
+- Phát hiện tay người **không làm**. Đây chỉ là ý tưởng mở rộng; báo cáo đưa vào hướng phát triển.
+- Chính sách gắp lại: gắp đến khi vùng ROI không còn sản phẩm cần gắp (`max_auto_attempts: null`).
+- Gốc và trục của tấm mica đã được Trần Phương Nam xác nhận trùng hệ tọa độ robot.
+- Thứ tự chọn vật trên máy tính là `nearest_bin` (từ 14/12/2026): vật gần hộp đúng loại của nó nhất được gắp trước; `max_wait_s` (mặc định tắt) ưu tiên vật đã chờ quá lâu.
+
+## 0.2 Báo cáo đồ án, Chương 4 (phần của Hà Ngọc Quốc)
+
+File Word: `DATN_commom.docx`. Kế hoạch đã duyệt 13/12. Làm lần lượt từng mục lớn, mỗi mục chờ duyệt.
+
+| Mục | Trạng thái | Việc còn lại |
+|---|---|---|
+| Bước 0: chốt vấn đề V1–V12 | Xong (13/12) | — |
+| 4.1 Tổng quan hệ thống thị giác | Chưa bắt đầu viết | Điền 4.1.3 (Webcam 1080p, ảnh lắp đặt), 4.1.4 (laptop ở trên), vẽ lại sơ đồ khối theo code |
+| 4.2 Dữ liệu và huấn luyện YOLO11s-Seg | Đã có trong Word, cần bổ sung | SAM3 + Roboflow, 115 ảnh gốc; bước chuyển COCO → định dạng YOLO; khởi tạo từ `yolo11s-seg.pt`; tăng cường trực tuyến; hình kết quả Colab |
+| 4.3 Thuật toán nhận dạng và tọa độ | Trống (4.3.8 tay người đã bỏ) | Viết từ code |
+| 4.4 Hiệu chuẩn và chuyển đổi tọa độ | Đã có, số liệu cũ | Cập nhật 18 + 4 điểm, thêm bù thị sai, sửa câu về kiểm tra trôi mốc |
+| 4.5, 4.6 (Nguyễn Tiến Quân) | Đã có | Đã rà soát với code 13/12, có vài điểm cần sửa |
+| Đánh số hình/bảng | Chưa làm | Làm cuối cùng: Chương 1 → Hình 1.x, Bảng 1.x, ... |
+| Kết quả chạy thật | Đưa vào Chương 5 (mục 5.5) | Thí nghiệm TN1–TN8 trong kế hoạch |
+
+## 0.3 Nhật ký gắp thật (đếm sự kiện thô, chưa phân tích)
+
+| Log | sent | picked | failed_still_present | estop | Ghi chú |
+|---|---|---|---|---|---|
+| `picks_20261203_233106.csv` | 5 | 5 | 0 | 0 | cú pháp PICK cũ |
+| `picks_20261208_220938.csv` | 11 | 11 | 0 | 1 | |
+| `picks_20261208_224010.csv` | 41 | 27 | 1 | 9 | 7 timeout, 6 aborted |
+| `picks_20261211_111831.csv` | 47 | 35 | 10 | 0 | 3 pick_missed, 2 timeout |
+| `picks_20261211_122437.csv` | 29 | 20 | 0 | 14 | 8 aborted |
+
+Các con số trên là số dòng sự kiện trong log, chưa phải tỷ lệ gắp thành công. Muốn đưa vào Chương 5 cần biết kịch bản của từng phiên (số vật, các lần nhấn STOP có chủ đích hay không).
 
 ---
 
@@ -834,7 +885,7 @@ Sau mỗi Task, báo cáo bằng tiếng Việt:
 
 ---
 
-# PHẦN IX. TÓM TẮT TRẠNG THÁI HIỆN TẠI
+# PHẦN IX. TÓM TẮT TRẠNG THÁI (2026-12-01, ĐÃ CŨ – XEM PHẦN 0)
 
 | Task | Nội dung | Trạng thái |
 |---|---|---|

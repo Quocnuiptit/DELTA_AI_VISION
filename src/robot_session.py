@@ -122,9 +122,8 @@ def serial_problems(robot_cfg: dict[str, Any], transform: CoordinateTransform, p
         ok, why = transform.calibration.validated(geometry.max_check_error_mm)
         if not ok:
             problems.append(f"calibration not validated: {why}")
-        heights = [geometry.product_height_mm, *geometry.product_height_mm_by_class.values()]
-        if any(h for h in heights if h is not None) and not transform.has_height_model:
-            problems.append("product_height_mm > 0 but the calibration has no camera position "
+        if geometry.heights_in_use() and not transform.has_height_model:
+            problems.append("product_height_mm / parallax_height_mm > 0 but the calibration has no camera position "
                             "(add height points or --camera-mm, then re-run fit_homography.py)")
     if pick_cfg.require_roi and roi is None:
         problems.append("pick ROI missing: run tools/define_roi.py")
@@ -186,8 +185,7 @@ def build_session(mode: str, project_root: Path, robot_config_path: Path, pick_c
           f"pick log: {log_file.name}")
     need_z, need_place = session.manager._command_needs()
     missing = geometry.missing(need_z, need_place)
-    if not transform.has_height_model and any(
-            h for h in [geometry.product_height_mm, *geometry.product_height_mm_by_class.values()] if h):
+    if not transform.has_height_model and geometry.heights_in_use():
         missing.append("camera position (calibration/camera_position.json) for the product height")
     if mode == "dry-run" and missing:
         print(f"  dry-run: robot values not set yet ({', '.join(missing)}) - commands are logged as incomplete")

@@ -5,14 +5,15 @@
 ## Commands (Windows, from `pc_app/`)
 
 ```powershell
-.\chay.bat                    # double-click entry point: first run creates ..\.venv with `py -3.13`, installs requirements_ai.txt + requirements.txt (marker ..\.venv\.da_cai_pc_app); runs main.py --fullscreen
+.\chay.bat                    # double-click entry point: first run creates ..\.venv with `py -3.13`, installs requirements_ai.txt + requirements.txt (marker ..\.venv\.da_cai_pc_app_v2); runs main.py --fullscreen
 .\chay.bat --ai ai_gia        # same, with the simulated AI module (no model/camera needed)
+.\chay.bat --model rfdetr     # real AI with RF-DETR instead of the default YOLO11s-seg V7
 ..\.venv\Scripts\python main.py                 # windowed; default module ai_delta
 ..\.venv\Scripts\python main.py --ai ai_gia --fullscreen   # Esc leaves fullscreen
 ..\.venv\Scripts\python ai_gia.py               # run the fake module alone in a cv2 window (s=START, x=STOP, h=HOME, q=quit)
 ```
 
-pc_app and the vision code share one interpreter, the repo-root `.venv` (Python 3.13.9). `requirements_ai.txt` pins the vision stack (torch CPU, rfdetr…), and `requirements.txt` pins the GUI deps. pc_app has no tests and no linter; the repo tests (`python -m unittest discover -s tests` from the root) cover the vision side only. Session logs go to `pc_app/logs/nhat_ky_<time>.txt`, and pick logs to `../logs/picks_*.csv`.
+pc_app and the vision code share one interpreter, the repo-root `.venv` (Python 3.13.9). `requirements_ai.txt` pins the vision stack (torch CPU, rfdetr, ultralytics…), and `requirements.txt` pins the GUI deps. pc_app has no tests and no linter; the repo tests (`python -m unittest discover -s tests` from the root) cover the vision side only. Session logs go to `pc_app/logs/nhat_ky_<time>.txt`, and pick logs to `../logs/picks_*.csv`.
 
 ## Architecture
 
@@ -53,7 +54,7 @@ Routing:
 The last entry of the port combo, "Không dùng COM – chỉ thử camera" (`KHONG_COM`), connects with a dummy `_KhongCom` port: camera and AI run, and `gui_stm32` sends nothing. Connecting automatically queues HOME. Disconnecting, or closing the window while connected, first sends HOME and waits for its ACK or a timeout, then closes the port.
 
 **[ai_delta.py](ai_delta.py)** wraps the vision code and must never modify its files at runtime (except an operator-approved calibration fix, below).
-- The vision path is the parent folder of `pc_app`, or the `DELTA_AI_VISION` environment variable if set. `__init__` refuses to start without `weights/checkpoint_best_ema.pth`.
+- The vision path is the parent folder of `pc_app`, or the `DELTA_AI_VISION` environment variable if set. The model is `ModuleAI.model` (default `src.models.DEFAULT_MODEL` = `yolo`; `main.py --model rfdetr` / `chay.bat --model rfdetr` switches). `__init__` refuses to start without that model's file. `chay.bat` checks a marker `..\.venv\.da_cai_pc_app_v2`: bump the suffix whenever the requirements change, so machines that already installed get the new packages.
 - It calls the vision project's own `build_session("serial", ...)` with `confirm=lambda _: "YES"` and a `serial_factory` that returns `_CongAo`, a fake serial port. Whatever `PickManager`'s `SerialLink` writes lands in `_CongAo.ra` and comes back as `chuoi`. STM32 lines are pushed into `_CongAo.vao`.
 - The wire format, ACK/DONE/QUEUED regexes, `line_ending` (CR) and `ack_timeout_s` all come from `config/robot_config.json` → `protocol`.
 - If `build_session` raises `RobotSessionError` (missing calibration, ROI or config), the module runs detection-only and draws the warning on the image.

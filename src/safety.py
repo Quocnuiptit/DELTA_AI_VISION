@@ -29,6 +29,10 @@ except ImportError:  # Support running from inside src/.
 
 
 # --------------------------------------------------------------------------- configs
+# nearest_bin: product closest (robot mm) to the bin of its own class first (robot_config bin_positions_mm).
+SELECTION_ORDERS = ("oldest_lock", "nearest_bin", "left_to_right", "top_to_bottom")
+
+
 @dataclass
 class PickSafetyConfig:
     """Operational pick rules in pixels/seconds (config/pick_config.json)."""
@@ -50,7 +54,8 @@ class PickSafetyConfig:
     verify_min_hits: int = 2
     max_auto_attempts: int | None = 1          # None = retry until the product is gone
     max_manual_attempts: int = 3
-    selection_order: str = "oldest_lock"
+    selection_order: str = "oldest_lock"       # or nearest_bin / left_to_right / top_to_bottom
+    max_wait_s: float | None = None            # a product LOCKED this long is picked first (None = off)
     dry_run_motion_s: float = 4.0
     # Pipeline (needs a robot link that queues: protocol.queued_pattern / dry-run):
     pipeline_depth: int = 1                    # 1 = one command at a time; 2 = one running + one queued
@@ -63,8 +68,8 @@ class PickSafetyConfig:
             value = getattr(self, f.name)
             if isinstance(value, (int, float)) and not isinstance(value, bool) and value < 0:
                 raise ValueError(f"{f.name} must be non-negative")
-        if self.selection_order not in ("oldest_lock", "left_to_right", "top_to_bottom"):
-            raise ValueError("selection_order must be oldest_lock, left_to_right or top_to_bottom")
+        if self.selection_order not in SELECTION_ORDERS:
+            raise ValueError("selection_order must be one of " + ", ".join(SELECTION_ORDERS))
         if self.verify_min_hits < 1 or self.max_manual_attempts < 1:
             raise ValueError("verify_min_hits >= 1, max_auto_attempts >= 0, max_manual_attempts >= 1")
         if self.pipeline_depth not in (1, 2):
@@ -96,6 +101,15 @@ class RobotGeometry:
     dry_run: bool = True
     product_height_mm: float | None = None                 # product top above the calibration plane
     product_height_mm_by_class: dict[str, float | None] = field(default_factory=dict)
+    # Height used for the parallax correction of the MASK CENTROID. The labels/masks cover
+    # the top face AND the visible side faces, so the centroid lies between the images of the
+    # bottom and top centres: a lower "effective" height (~10 mm for 19 mm products) gives the
+    # true product centre. None = use the product height (centroid of the top face only).
+    parallax_height_mm: float | None = None
+    parallax_height_mm_by_class: dict[str, float | None] = field(default_factory=dict)
+    # Centre of the sorting bin of each class, robot X, Y mm (firmware values; used to choose
+    # the pick order "nearest_bin"). None = unknown.
+    bin_positions_mm: dict[str, list[float] | None] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if self.workspace_polygon is not None and len(self.workspace_polygon) < 3:
@@ -106,9 +120,13 @@ class RobotGeometry:
         for name, pos in self.place_positions_mm.items():
             if pos is not None and len(pos) != 3:
                 raise ValueError(f"place_positions_mm[{name!r}] must be [X, Y, Z]")
-        heights = [self.product_height_mm, *self.product_height_mm_by_class.values()]
+        for name, pos in self.bin_positions_mm.items():
+            if pos is not None and (len(pos) != 2 or not all(math.isfinite(float(v)) for v in pos)):
+                raise ValueError(f"bin_positions_mm[{name!r}] must be [X, Y]")
+        heights = [self.product_height_mm, *self.product_height_mm_by_class.values(),
+                   self.parallax_height_mm, *self.parallax_height_mm_by_class.values()]
         if any(h is not None and float(h) < 0 for h in heights):
-            raise ValueError("product heights must be >= 0 mm")
+            raise ValueError("product / parallax heights must be >= 0 mm")
 
     def product_height_for(self, class_name: str) -> float | None:
         """Height of the product top above the calibration plane (None = unknown)."""
@@ -116,6 +134,27 @@ class RobotGeometry:
         if h is not None:
             return float(h)
         return None if self.product_height_mm is None else float(self.product_height_mm)
+
+    def parallax_height_for(self, class_name: str) -> float | None:
+        """Height (mm) at which the mask centroid is lifted to remove parallax (None = unknown).
+
+        Per-class value, else ``parallax_height_mm``, else the product height."""
+        h = self.parallax_height_mm_by_class.get(class_name)
+        if h is not None:
+            return float(h)
+        if self.parallax_height_mm is not None:
+            return float(self.parallax_height_mm)
+        return self.product_height_for(class_name)
+
+    def heights_in_use(self) -> list[float]:
+        """Every configured non-zero correction height (needs a camera position)."""
+        values = [self.product_height_mm, *self.product_height_mm_by_class.values(),
+                  self.parallax_height_mm, *self.parallax_height_mm_by_class.values()]
+        return [float(h) for h in values if h]
+
+    def bin_for(self, class_name: str) -> tuple[float, float] | None:
+        pos = self.bin_positions_mm.get(class_name)
+        return None if pos is None else (float(pos[0]), float(pos[1]))
 
     def pick_z_for(self, class_name: str) -> float | None:
         z = self.pick_z_mm_by_class.get(class_name)
@@ -138,8 +177,9 @@ class RobotGeometry:
             need.append("place_positions_mm")
         if self.max_check_error_mm is None:
             need.append("max_check_error_mm")
-        if self.product_height_mm is None and not any(v is not None
-                                                      for v in self.product_height_mm_by_class.values()):
+        if (self.product_height_mm is None and self.parallax_height_mm is None
+                and not any(v is not None for v in self.product_height_mm_by_class.values())
+                and not any(v is not None for v in self.parallax_height_mm_by_class.values())):
             need.append("product_height_mm")
         return need
 

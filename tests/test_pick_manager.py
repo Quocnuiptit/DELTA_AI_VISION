@@ -318,6 +318,80 @@ class RealRobotGateTests(Harness):
         self.assertTrue(any("camera position" in r for r in self.mgr.blocked[1]))
         self.assertIn("product_height_mm", RobotGeometry().missing())
 
+    def test_parallax_height_precedence(self):
+        g = RobotGeometry(product_height_mm=19.0)
+        self.assertEqual(g.parallax_height_for("circle"), 19.0)            # fallback: product height
+        g = RobotGeometry(product_height_mm=19.0, parallax_height_mm=10.0,
+                          parallax_height_mm_by_class={"triangle": 12.0, "square": None})
+        self.assertEqual(g.parallax_height_for("circle"), 10.0)
+        self.assertEqual(g.parallax_height_for("square"), 10.0)
+        self.assertEqual(g.parallax_height_for("triangle"), 12.0)
+        self.assertEqual(sorted(g.heights_in_use()), [10.0, 12.0, 19.0])
+        self.assertNotIn("product_height_mm", RobotGeometry(parallax_height_mm=10.0).missing())
+        with self.assertRaises(ValueError):
+            RobotGeometry(parallax_height_mm=-1.0)
+
+    def test_target_uses_parallax_height_not_product_height(self):
+        from dataclasses import replace
+        from src.calibration import lift_to_height
+        camera = (-250.0, -120.0, 400.0)                                   # fixture camera centre
+        pts = [CalibrationPoint(f"p{i}", 960 + 4 * x, 540 + 4 * y, x, y)
+               for i, (x, y) in enumerate([(-100, -60), (0, -60), (100, -60), (-100, 60), (0, 60), (100, 60)])]
+        pts += [CalibrationPoint("c0", 960 + 200, 540 + 40, 50, 10, CHECK),
+                CalibrationPoint("c1", 960 - 280, 540 + 120, -70, 30, CHECK)]
+        transform = CoordinateTransform(fit_homography(pts, SIZE, camera_center_mm=camera))
+        geometry = replace(FIXTURE_GEOMETRY, product_height_mm=19.0, parallax_height_mm=10.0)
+        self.build(transform=transform, geometry=geometry)
+        self.settle([det(1, 1160, 580)])                                   # ground point (50, 10) mm
+        xy = self.mgr.targets[1]["xy"]
+        expected = lift_to_height([(50.0, 10.0)], camera, 10.0)[0]
+        self.assertAlmostEqual(xy[0], expected[0], places=3)
+        self.assertAlmostEqual(xy[1], expected[1], places=3)
+        at_19 = lift_to_height([(50.0, 10.0)], camera, 19.0)[0]
+        self.assertGreater(abs(xy[0] - at_19[0]) + abs(xy[1] - at_19[1]), 0.5)
+
+    # Fixture bins (NOT the real ones): circle bin far from both products, square bin near the square.
+    BINS = {"circle": [150.0, 100.0], "square": [-80.0, -50.0], "triangle": [150.0, -100.0]}
+    CIRCLE = (0, 560, 300)        # robot (-100, -60): ~291 mm from the circle bin
+    SQUARE = (1, 680, 380)        # robot (-70, -40): ~14 mm from the square bin
+
+    def order_harness(self, **cfg):
+        from dataclasses import replace
+        self.build(transform=raw_pixel_transform(), geometry=replace(FIXTURE_GEOMETRY, bin_positions_mm=self.BINS),
+                   cfg=make_cfg(**cfg))
+
+    def test_nearest_bin_picks_product_closest_to_its_own_bin(self):
+        self.order_harness(selection_order="nearest_bin")
+        self.settle([det(*self.CIRCLE), det(*self.SQUARE)], 8)
+        self.assertEqual(self.mgr.next_candidate, 2)                     # square (ID 2), not the older ID 1
+
+    def test_oldest_lock_order_is_unchanged(self):
+        self.order_harness(selection_order="oldest_lock")
+        self.settle([det(*self.CIRCLE), det(*self.SQUARE)], 8)
+        self.assertEqual(self.mgr.next_candidate, 1)
+
+    def test_nearest_bin_without_bin_falls_back_to_oldest_lock(self):
+        from dataclasses import replace
+        self.build(transform=raw_pixel_transform(),
+                   geometry=replace(FIXTURE_GEOMETRY, bin_positions_mm={"circle": self.BINS["circle"]}),
+                   cfg=make_cfg(selection_order="nearest_bin"))
+        self.settle([det(*self.CIRCLE), det(*self.SQUARE)], 8)
+        self.assertEqual(self.mgr.next_candidate, 1)                     # square bin unknown -> after circle
+
+    def test_max_wait_puts_long_waiting_product_first(self):
+        for wait, expected in ((None, 2), (2.0, 1)):
+            with self.subTest(max_wait_s=wait):
+                self.order_harness(selection_order="nearest_bin", max_wait_s=wait)
+                self.settle([det(*self.CIRCLE)], 6)                      # circle locked first
+                self.settle([det(*self.CIRCLE), det(*self.SQUARE)], 8)   # then the square arrives
+                self.assertEqual(self.mgr.next_candidate, expected)
+
+    def test_bin_positions_must_be_xy(self):
+        with self.assertRaises(ValueError):
+            RobotGeometry(bin_positions_mm={"circle": [1.0, 2.0, 3.0]})
+        with self.assertRaises(ValueError):
+            make_cfg(selection_order="nearest")
+
     def test_target_outside_workspace_is_blocked(self):
         link = self.serial()
         self.build(link=link, transform=raw_pixel_transform(), geometry=FIXTURE_GEOMETRY)

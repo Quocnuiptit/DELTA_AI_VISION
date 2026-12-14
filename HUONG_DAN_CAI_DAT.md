@@ -4,7 +4,7 @@ Repo gồm hai phần:
 
 | Thư mục | Nội dung |
 |---|---|
-| `src/`, `config/`, `calibration/`, `tools/`, `tests/` | Code AI: nhận diện hình (RF-DETR), theo dõi, hiệu chuẩn camera → mm, logic gắp, giao thức STM32 |
+| `src/`, `config/`, `calibration/`, `tools/`, `tests/` | Code AI: nhận diện hình (YOLO11s-seg, dự phòng RF-DETR), theo dõi, hiệu chuẩn camera → mm, logic gắp, giao thức STM32 |
 | `pc_app/` | Giao diện cho người vận hành (PySide6). Mở cổng COM tới STM32, chạy code AI ở trên trong nền |
 
 Cả hai dùng chung **một** môi trường Python: thư mục `.venv` ở gốc repo. Môi trường này không có trên git, mỗi máy tự tạo.
@@ -16,7 +16,7 @@ Cả hai dùng chung **một** môi trường Python: thư mục `.venv` ở g�
 | Windows | 10 hoặc 11, 64-bit | Code chỉ đã chạy trên Windows (camera DSHOW) |
 | Python | **3.13** (đã chạy với 3.13.9) | Tải từ python.org. Khi cài, tick **"py launcher"** và "Add python.exe to PATH" |
 | Git | bất kỳ | Để clone/pull |
-| Ổ đĩa | ~2 GB trống | Thư viện (torch CPU, rfdetr, PySide6…) |
+| Ổ đĩa | ~2 GB trống | Thư viện (torch CPU, ultralytics, rfdetr, PySide6…) |
 | Internet | lần cài đầu | Tải ~1 GB thư viện |
 | Driver USB-UART | theo board | Nếu cắm board mà Device Manager không hiện cổng COM, cài driver chip USB-UART của board (thường CH340 hoặc CP210x) |
 
@@ -37,13 +37,16 @@ Nên đặt repo ở đường dẫn ngắn, ví dụ `D:\DELTA_AI_VISION`. Đư
 
 ## 3. File model (KHÔNG có trên git)
 
-File model nặng ~134 MB, vượt giới hạn 100 MB của GitHub. Xin file `checkpoint_best_ema.pth` (bản mới nhất nhóm đang dùng) từ người giữ model, rồi chép vào:
+File model không đưa lên git. Xin file từ người giữ model, rồi chép vào thư mục `weights\` đúng tên:
 
-```
-DELTA_AI_VISION\weights\checkpoint_best_ema.pth
-```
+| Model | File | Khi nào dùng |
+|---|---|---|
+| **YOLO11s-seg V7** (mặc định) | `weights\yolo11s_seg_v7.pt` (~20 MB) | Luôn luôn, mọi chương trình dùng file này |
+| RF-DETR Seg Small (dự phòng) | `weights\checkpoint_best_ema.pth` (~134 MB) | Chỉ khi chạy với `--model rfdetr` |
 
-Đúng tên, đúng thư mục. Code không bao giờ tự tải model khác về.
+Chỉ cần file YOLO là chạy được. Code không bao giờ tự tải model khác về.
+
+YOLO nhận diện mất ~60 ms mỗi ảnh, RF-DETR ~285 ms (CPU, đo 09/12). Tâm vật của hai model lệch nhau 1–5 px.
 
 Chưa có model vẫn chạy được giao diện với module giả lập (xem mục 5.3).
 
@@ -54,14 +57,14 @@ Chưa có model vẫn chạy được giao diện với module giả lập (xem 
 Bấm đúp `pc_app\chay.bat`. Lần chạy đầu, file này:
 
 1. tạo `.venv` ở gốc repo bằng `py -3.13`;
-2. cài `pc_app\requirements_ai.txt` (torch CPU, rfdetr…) và `pc_app\requirements.txt` (PySide6…). Việc này mất 5–15 phút;
-3. ghi file đánh dấu `.venv\.da_cai_pc_app`, rồi mở giao diện toàn màn hình.
+2. cài `pc_app\requirements_ai.txt` (torch CPU, ultralytics, rfdetr…) và `pc_app\requirements.txt` (PySide6…). Việc này mất 5–15 phút;
+3. ghi file đánh dấu `.venv\.da_cai_pc_app_v2`, rồi mở giao diện toàn màn hình.
 
 Từ lần sau, `chay.bat` mở giao diện ngay.
 
 Muốn cài lại từ đầu: xoá thư mục `.venv` rồi chạy lại `chay.bat`.
 
-Muốn cài lại thư viện mà giữ `.venv`: xoá file `.venv\.da_cai_pc_app`.
+Muốn cài lại thư viện mà giữ `.venv`: xoá file `.venv\.da_cai_pc_app_v2`. Khi danh sách thư viện thay đổi, file đánh dấu được đổi tên, nên máy đã cài từ trước sẽ tự cài bổ sung ở lần chạy sau.
 
 ### Cách 2: cài tay (PowerShell, tại gốc repo)
 
@@ -82,6 +85,7 @@ Các phiên bản này đã chạy được trên robot thật. Không tự nân
 | Thư viện | Phiên bản |
 |---|---|
 | torch / torchvision | 2.15.0 / 0.29.2 (CPU) |
+| ultralytics (YOLO) | 8.4.231 |
 | rfdetr | 1.12.1 |
 | opencv-python | 5.1.0.95 |
 | numpy | 2.5.5 |
@@ -96,7 +100,7 @@ Danh sách đầy đủ nằm trong `pc_app\requirements_ai.txt`.
 .venv\Scripts\python -m unittest discover -s tests
 ```
 
-Kết quả phải là `OK`. Lúc viết hướng dẫn này có 143 test.
+Kết quả phải là `OK`. Hiện có 150 test.
 
 ## 5. Sử dụng giao diện
 
@@ -135,7 +139,9 @@ Lệnh này dùng để làm quen giao diện, hoặc thử giao tiếp với bo
 ### 5.4 Các tuỳ chọn khác
 
 ```powershell
+pc_app\chay.bat --model rfdetr            # dùng model RF-DETR thay YOLO (cần weights\checkpoint_best_ema.pth)
 pc_app\chay.bat --bo-kiem-tra-hieu-chuan   # khi nét vẽ trên tấm mica đã bị xoá: gắp theo hiệu chuẩn đang lưu, không kiểm tra
+.venv\Scripts\python tools\compare_models.py   # so sánh YOLO và RF-DETR trên ảnh đã lưu (không cần camera)
 .venv\Scripts\python pc_app\main.py        # chạy bằng cửa sổ thường (không toàn màn hình)
 ```
 
@@ -151,7 +157,10 @@ Các thông số chính (sửa trong file, không cần sửa code):
 
 | Thông số | File | Giá trị | Ý nghĩa |
 |---|---|---|---|
-| `product_height_mm` | `config\robot_config.json` | 15 | Độ cao sản phẩm, khớp với `SORT_OBJ_H_MM` trong firmware. Dùng để bù lệch phối cảnh |
+| `product_height_mm` | `config\robot_config.json` | 19 | Chiều cao thật của sản phẩm (firmware dùng riêng `SORT_OBJ_H_MM` = 15 để đầu hút nhấn xuống) |
+| `parallax_height_mm` | `config\robot_config.json` | 10 | Độ cao dùng để bù lệch phối cảnh cho tâm mask (mask bao cả mặt bên nên thấp hơn chiều cao thật) |
+| `bin_positions_mm` | `config\robot_config.json` | H1 (157,6; 12,9), H2 (112,6; −65), H3 (67,6; −142,9) | Tâm 3 hộp, chỉ dùng để chọn thứ tự gắp |
+| `selection_order` | `config\pick_config.json` | `nearest_bin` | Gắp sản phẩm gần hộp đúng loại nhất trước |
 | `pipeline_depth` | `config\pick_config.json` | 2 | Số lệnh gửi trước. Đặt 1 = chờ gắp xong mới gửi lệnh mới |
 | `pipeline_min_distance_mm` | `config\pick_config.json` | 40 | Lệnh xếp hàng phải cách lệnh đang chạy ≥ 40 mm |
 | `max_auto_attempts` | `config\pick_config.json` | null | Số lần gắp lại tối đa. `null` = gắp lại đến khi hết |
@@ -164,7 +173,7 @@ Các thông số chính (sửa trong file, không cần sửa code):
 |---|---|
 | `chay.bat` báo không tạo được `.venv` | Chưa cài Python 3.13 hoặc thiếu py launcher. Cài lại Python 3.13 từ python.org, tick "py launcher" |
 | Cài thư viện báo lỗi SSL hoặc timeout | Kiểm tra mạng. Xoá `.venv` rồi chạy lại `chay.bat` |
-| "Chưa có file model …" | Chép model vào `weights\checkpoint_best_ema.pth` (mục 3) |
+| "Chưa có file model …" | Chép model vào `weights\yolo11s_seg_v7.pt` (mục 3) |
 | Báo lỗi mở cổng COMx | Cắm lại board thì số COM có thể đổi (ví dụ COM4 → COM3). Bấm **Làm mới** rồi chọn lại |
 | Không thấy cổng COM nào | Thử cáp USB khác (cáp chỉ sạc không truyền dữ liệu), cài driver USB-UART (mục 1) |
 | Hình đen hoặc sai camera | Đổi số **Camera**. Laptop có webcam sẵn thì camera robot thường là 1, không phải 0. Cắm lại USB có thể làm đổi số. Hình vẫn đen thì thử cổng USB khác |

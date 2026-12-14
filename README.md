@@ -2,9 +2,9 @@
 
 > **Mới pull repo về? Đọc [HUONG_DAN_CAI_DAT.md](HUONG_DAN_CAI_DAT.md) trước.** Hướng dẫn gồm: cài đặt (Python 3.13, `pc_app\chay.bat`), lấy file model, dùng giao diện vận hành `pc_app/` và xử lý lỗi thường gặp.
 
-Project Windows/VS Code cho nhận diện circle, square, triangle bằng RF-DETR Seg Small V6 từ webcam. Task hiện tại hiển thị segmentation mask, bounding box, confidence, centroid và tọa độ pixel `(u, v)` theo ảnh gốc. Chưa chuyển sang tọa độ robot, kết nối STM32 hoặc điều khiển cơ cấu.
+Project Windows/VS Code cho nhận diện circle, square, triangle từ webcam. Model mặc định: YOLO11s-seg V7 (`weights/yolo11s_seg_v7.pt`); RF-DETR Seg Small dùng khi chạy với `--model rfdetr`. Task hiện tại hiển thị segmentation mask, bounding box, confidence, centroid và tọa độ pixel `(u, v)` theo ảnh gốc. Chưa chuyển sang tọa độ robot, kết nối STM32 hoặc điều khiển cơ cấu.
 
-Class ID cố định: `0=circle`, `1=square`, `2=triangle`. Đặt checkpoint đã fine-tune tại `weights/checkpoint_best_ema.pth`. Project không tải checkpoint thay thế và không huấn luyện model.
+Class ID cố định: `0=circle`, `1=square`, `2=triangle`. Đặt model đã fine-tune tại `weights/yolo11s_seg_v7.pt` (RF-DETR: `weights/checkpoint_best_ema.pth`). Project không tải checkpoint thay thế và không huấn luyện model.
 
 ## Thiết lập Windows
 
@@ -47,10 +47,10 @@ Phím điều khiển: `Q` hoặc `ESC` thoát; `S` lưu ảnh đang hiển th�
 `python -m src.main` đã bật sẵn tracking. Mỗi sản phẩm được gán `track_id` cố định trong phiên chạy và đi qua các trạng thái DETECTED → CONFIRMING → LOCKED. Khi mất detection, LOCKED chuyển sang LOST (vẫn giữ tọa độ khóa), sau đó sang REMOVED. Khi sản phẩm bị dịch chuyển, trạng thái chuyển sang MOVED, tọa độ khóa cũ bị xóa và hệ thống xác nhận lại vị trí mới. REMOVED **không** có nghĩa là robot đã gắp được sản phẩm. Task 3 chỉ dùng tọa độ pixel `(u, v)`: chưa có Homography, tọa độ robot hay giao tiếp STM32.
 
 ```powershell
-python -m src.main --confidence 0.35 --track-log logs/tracks.csv   # khuyến nghị: circle dùng ngưỡng 0.35
+python -m src.main --track-log logs/tracks.csv
 ```
 
-- `--confidence 0.35` để model trả về các circle confidence thấp. Tracking vẫn chỉ dùng circle ≥ 0.35 và square/triangle ≥ 0.5 làm bằng chứng tọa độ (`class_confidence_thresholds`).
+- Cả ba lớp dùng chung ngưỡng 0.5 (model và tracking). Ngưỡng riêng circle 0.35 của model cũ đã bỏ ngày 14/12/2026.
 - Sản phẩm xuất hiện lại đúng chỗ (cách chỗ cũ ≤ `reidentify_distance_px` = 20 px) trong vòng `reidentify_seconds` (30 giây) sau REMOVED sẽ lấy lại ID cũ nhưng phải xác nhận lại (CONFIRMING → LOCKED). Vật bị dời chỗ trong lúc khuất sẽ nhận ID mới.
 - Một sản phẩm không bao giờ mang hai ID: detection khác class có tâm cách track ≤ 30 px (hoặc nằm gọn trong mask của track) chỉ được tính là bỏ phiếu class; hai track gặp nhau tại một chỗ sẽ bị gộp (bảng hiển thị `merged [...]`).
 - Khi sản phẩm hoặc camera/bàn xê dịch nhẹ 6–15 px, tọa độ khóa được cập nhật tại chỗ sau 4 lần phát hiện ổn định (bảng hiển thị `fix xN`). Nếu phần lớn sản phẩm cùng lệch một hướng, màn hình hiện cảnh báo **SCENE SHIFT** và console in WARNING: hãy kiểm tra giá camera (sau Task 4 phải kiểm tra lại hiệu chuẩn).
@@ -71,7 +71,7 @@ Phần mềm đã sẵn sàng; chỉ còn thiếu **số liệu đo thực tế*
 
 ```powershell
 python tools/define_roi.py                                   # vẽ vùng gắp trên ảnh (bắt buộc)
-python -m src.main --confidence 0.35 --robot dry-run
+python -m src.main --robot dry-run
 ```
 
 - Phím `P`: gắp **một** sản phẩm. Phím `A`: bật/tắt tự động. `SPACE`: tạm dừng / xóa E-STOP. `X`: dừng khẩn. `G`: lưới mm (khi đã hiệu chuẩn).
@@ -90,7 +90,7 @@ python tools/calibrate_intrinsics.py --cols 9 --rows 6 --square-mm 25
 
 Khuyên dùng **sản phẩm làm mốc**: đặt sản phẩm, chờ chuyển xanh (LOCKED), điều khiển đầu hút chạm đúng tâm sản phẩm, đọc X, Y trên bộ điều khiển, click sản phẩm và nhập số. Lặp lại ở 9+ vị trí phủ đều vùng gắp (role `f`) và 3+ vị trí khác để kiểm tra (role `c`).
 ```powershell
-python tools/collect_points.py --mode product --confidence 0.35
+python tools/collect_points.py --mode product
 python tools/fit_homography.py
 ```
 Cách này đo đúng chiều cao mặt trên sản phẩm, dùng đúng tâm mà quy trình gắp dùng. Nếu dùng tấm mốc in thì chạy `--mode click --refine` và kê tấm mốc cao bằng sản phẩm.
@@ -110,7 +110,7 @@ Chương trình tự tìm 23 giao điểm (tâm, góc ô ±60/±70/±130, trục
 4. Có thể lấy điểm lại trên ảnh đã lưu mà không cần webcam: `python tools/collect_points.py --image calibration/frame_xxx.png`.
 5. Chạy `python tools/fit_homography.py --no-intrinsics` rồi `python tools/calibration_report.py`. Hai lệnh này tạo `logs/calibration_axes.jpg`, ảnh vẽ gốc O, mũi tên X+/Y+, lưới mm trên mặt bàn và khung ở độ cao sản phẩm.
 
-Các điểm cao độ cho chương trình biết vị trí camera. Từ đó tâm sản phẩm được chiếu về đúng mặt trên, ở độ cao `product_height_mm` (mặc định 19 mm). Không có điểm cao độ thì có thể nhập vị trí ống kính đo bằng thước: `fit_homography.py --camera-mm X Y H`. Nếu `product_height_mm` > 0 mà file hiệu chuẩn không có vị trí camera, chương trình **từ chối** tính tọa độ sản phẩm, và chế độ serial không khởi động.
+Các điểm cao độ cho chương trình biết vị trí camera. Từ đó tâm mask được bù thị sai ở độ cao `parallax_height_mm` (10 mm: chiều cao hiệu dụng vì mask bao cả mặt trên lẫn mặt bên của sản phẩm cao 19 mm; nếu để null thì dùng `product_height_mm` = 19 mm). Không có điểm cao độ thì có thể nhập vị trí ống kính đo bằng thước: `fit_homography.py --camera-mm X Y H`. Nếu độ cao bù > 0 mà file hiệu chuẩn không có vị trí camera, chương trình **từ chối** tính tọa độ sản phẩm, và chế độ serial không khởi động.
 
 `fit_homography.py` in sai số từng điểm. Hiệu chuẩn chỉ **hợp lệ cho robot thật** khi có ≥ 2 điểm kiểm tra và sai số lớn nhất ≤ `max_check_error_mm`. Kiểm tra bằng mắt: chạy `--robot dry-run` rồi nhấn `G` để xem lưới mm.
 
@@ -134,7 +134,7 @@ python tools/serial_monitor.py --parse
 
 Đặt `"dry_run": false` rồi chạy:
 ```powershell
-python -m src.main --confidence 0.35 --robot serial
+python -m src.main --robot serial
 ```
 Chương trình kiểm tra lại toàn bộ điều kiện, yêu cầu gõ `YES`, và chỉ gửi lệnh khi nhấn `P` hoặc khi đã bật `A`. **Luôn để nút E-stop phần cứng trong tầm tay**: phím `X` chỉ gửi `stop_command` (nếu firmware hỗ trợ).
 
@@ -170,6 +170,8 @@ Các unit test không mở webcam. Để kiểm tra tọa độ bằng camera, �
 ## Module
 
 - `src/camera.py`: mở webcam và đọc frame BGR ở kích thước camera thực.
+- `src/models.py`: chọn model (`--model yolo` mặc định / `rfdetr`) và file tương ứng.
+- `src/yolo_detector.py`: nạp YOLO11s-seg V7 cục bộ, trả detection cùng dạng với RF-DETR.
 - `src/detector.py`: nạp RF-DETR Seg Small từ checkpoint cục bộ và trả các detection.
 - `src/centroid.py`: tính tâm mask bằng image moments; fallback bbox có nhãn rõ ràng.
 - `src/mask_nms.py`: NMS theo class, ưu tiên mask IoU và dùng bbox IoU khi thiếu mask.

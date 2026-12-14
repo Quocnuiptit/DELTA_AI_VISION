@@ -17,9 +17,6 @@
   "coordinate_history_size": 15,
   "require_mask_centroid": true,
   "removed_display_seconds": 3.0,
-  "class_confidence_thresholds": {
-    "circle": 0.35
-  },
   "reidentify_seconds": 30.0,
   "class_uncertain_share": 0.8,
   "reidentify_distance_px": 20.0,
@@ -49,7 +46,7 @@
     "coordinate_history_size": "So centroid manh gan nhat luu moi track de thong ke do dao dong (jitter) cua centroid tung frame.",
     "require_mask_centroid": "true: centroid lay tu tam bbox (mask rong/khong hop le) khong duoc dung de tinh toa do khoa.",
     "removed_display_seconds": "Thoi gian (giay) van hien thi track REMOVED tren man hinh.",
-    "class_confidence_thresholds": "Nguong confidence_threshold rieng theo ten class. circle = 0.35 dua tren logs/tracks_c035.csv (circle that co confidence 0.35-0.62, centroid lech <= 1 px, khong co circle gia). Chi co tac dung khi chay model voi --confidence <= 0.35.",
+    "class_confidence_thresholds_2026_12_14": "Da bo nguong rieng circle = 0.35 (nguoi dung quyet dinh 2026-12-14). Nguong nay chi them vao khi model cu nhan dang circle kem; YOLO11s-Seg V7 nhan dang tot ca 3 lop nen ca 3 dung chung confidence_threshold = 0.5, va nguong cua model (= nguong theo doi thap nhat) cung thanh 0.5. Tinh nang van con trong src/tracking.py: them lai khoa class_confidence_thresholds neu can.",
     "reidentify_seconds": "Track REMOVED duoc giu an trong khoang nay (giay). Neu detection manh cung class xuat hien lai dung cho, track lay lai ID cu nhung phai xac nhan lai tu dau (CONFIRMING). 0 = tat.",
     "class_uncertain_share": "Neu ty le phieu cua class thang < nguong nay thi track bi danh dau class_uncertain (hien thi CLASS?).",
     "reidentify_distance_px": "Track REMOVED chi duoc lay lai ID neu detection moi cach vi tri thay lan cuoi <= nguong nay (pixel). Vat bi doi cho trong luc khuat thi nhan ID moi, de mot vat moi dat gan cho cu khong thua huong ID cu (vd ID da gap).",

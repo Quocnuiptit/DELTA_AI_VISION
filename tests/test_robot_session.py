@@ -24,7 +24,7 @@ def fixture_robot_config(dry_run=False):
                place_positions_mm={"circle": [150, 100, -280], "square": [150, 0, -280],
                                    "triangle": [150, -100, -280]},
                serial={"port": "COMX", "baud_rate": 9600},
-               product_height_mm=0.0)          # fixture calibration is at the pick plane
+               product_height_mm=0.0, parallax_height_mm=None)   # fixture calibration is at the pick plane
     cfg["protocol"].update(command_template="T {seq} {pick_x:.1f} {pick_y:.1f}", done_pattern=r"^D (?P<seq>\d+)$",
                            done_timeout_s=10.0)
     return cfg

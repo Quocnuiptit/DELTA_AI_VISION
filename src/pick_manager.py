@@ -339,14 +339,32 @@ class PickManager:
                 self.blocked[track.track_id] = reasons
             else:
                 ok.append(track)
-        order = self.config.selection_order
-        if order == "left_to_right":
-            ok.sort(key=lambda t: (t.locked_centroid[0], t.locked_centroid[1]))
-        elif order == "top_to_bottom":
-            ok.sort(key=lambda t: (t.locked_centroid[1], t.locked_centroid[0]))
-        else:
-            ok.sort(key=lambda t: (t.locked_at, t.track_id))
+        ok.sort(key=lambda t: self._order_key(t, now))
         return ok
+
+    def _order_key(self, track: Any, now: float) -> tuple:
+        """Sort key of a pickable product (smallest first).
+
+        ``max_wait_s``: products LOCKED at least that long come first, oldest first, so a
+        product far from its bin is never left waiting while new ones keep arriving.
+        ``nearest_bin``: distance (robot mm, height-corrected X/Y) from the product to the bin of
+        its own class; a product without X/Y or without a known bin goes after, oldest first."""
+        age_key = (track.locked_at, track.track_id)
+        wait = self.config.max_wait_s
+        if wait is not None and track.locked_at is not None and now - track.locked_at >= wait:
+            return (0, 0.0, *age_key)
+        order = self.config.selection_order
+        if order == "nearest_bin":
+            xy = self.targets.get(track.track_id, {}).get("xy")
+            bin_xy = self.geometry.bin_for(track.class_name)
+            if xy is None or bin_xy is None:
+                return (2, 0.0, *age_key)
+            return (1, math.dist(xy, bin_xy), *age_key)
+        if order == "left_to_right":
+            return (1, float(track.locked_centroid[0]), float(track.locked_centroid[1]), track.track_id)
+        if order == "top_to_bottom":
+            return (1, float(track.locked_centroid[1]), float(track.locked_centroid[0]), track.track_id)
+        return (1, 0.0, *age_key)
 
     def _locked_before_arm_moved(self, track: Any) -> bool:
         """Pipeline: while the robot works, the arm keeps the scene 'busy'. A product locked
@@ -366,7 +384,7 @@ class PickManager:
 
     def _robot_check(self, track: Any) -> tuple[tuple, list[str]]:
         u, v = track.locked_centroid
-        height = self.geometry.product_height_for(track.class_name)
+        height = self.geometry.parallax_height_for(track.class_name)
         xy = self.transform.try_pixel_to_robot(u, v, self._frame_size, height or 0.0)
         why_no_xy = self.transform.message(self._frame_size)
         height_blocked = (xy is None and bool(height) and not self.transform.has_height_model

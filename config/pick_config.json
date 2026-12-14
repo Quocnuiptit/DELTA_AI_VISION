@@ -16,7 +16,8 @@
   "verify_min_hits": 2,
   "max_auto_attempts": null,
   "max_manual_attempts": 3,
-  "selection_order": "oldest_lock",
+  "selection_order": "nearest_bin",
+  "max_wait_s": null,
   "dry_run_motion_s": 4.0,
   "pipeline_depth": 2,
   "pipeline_min_distance_mm": 40.0,
@@ -25,6 +26,8 @@
 
   "_doc": {
     "note": "Quy tac chon va xac nhan lenh gap (Task 5). Don vi pixel/giay; KHONG chua toa do robot. Gia tri ban dau, can tinh chinh tren phan cung.",
+    "selection_2026_12_14": "Nguoi dung chon: gap san pham GAN HOP DUNG LOAI CUA NO NHAT truoc (nearest_bin). Khoang cach tinh bang mm tren mat phang robot, tu toa do gap da bu thi sai toi tam hop (robot_config bin_positions_mm). San pham chua co X/Y hoac chua biet hop: xep sau, theo thu tu khoa som nhat.",
+    "max_wait_s": "San pham da LOCKED lau hon bay nhieu giay duoc gap truoc (khoa som nhat truoc), bat ke xa hay gan hop: tranh bo quen san pham xa hop khi lien tuc dat them san pham moi. null = tat (mac dinh, nguoi dung duyet 2026-12-14).",
     "pipeline_2026_12_08": "Nguoi dung duyet: 2 lenh (1 dang chay + 1 xep hang trong firmware, can protocol.queued_pattern), khoang cach 40 mm, gap lai den khi tam mica het san pham roi dung. Log that 2026-12-08: robot 3.5 s/lan, PC xac nhan them 2.5 s -> robot dung cho ~40% thoi gian. Quay ve cach cu: pipeline_depth = 1.",
     "pipeline_depth": "1 = tung lenh mot, xac nhan xong moi gui lenh sau. 2 = trong luc robot gap A, gui luon B (firmware tra QUEUED, xong A lam B ngay); A duoc kiem tra bang camera trong luc robot lam B.",
     "pipeline_min_distance_mm": "Khi da co lenh dang chay, san pham xep hang phai cach moi lenh chua xong it nhat bay nhieu mm (dau hut gap A khong cham B).",
@@ -48,7 +51,7 @@
     "verify_min_hits": "So lan thay toi thieu trong verify_window_s de ket luan GAP HUT.",
     "max_auto_attempts": "So lan thu toi da o che do AUTO cho mot ID (1 = khong tu thu lai, null = gap lai den khi san pham khong con tren tam mica - nguoi dung chon 2026-12-08).",
     "max_manual_attempts": "So lan thu toi da khi nguoi van hanh nhan P.",
-    "selection_order": "oldest_lock | left_to_right | top_to_bottom.",
+    "selection_order": "nearest_bin (gan hop dung loai nhat truoc) | oldest_lock (khoa som nhat truoc) | left_to_right | top_to_bottom.",
     "dry_run_motion_s": "Che do dry-run: robot gia lap bao DONE sau bay nhieu giay."
   }
 }

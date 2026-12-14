@@ -29,3 +29,12 @@ calibration/*.json.tmp
 .claude/settings.local.json
 Thumbs.db
 desktop.ini
+# Tai lieu bao cao do an va ban nhap: chi giu tren may (file Word nang, anh chup that)
+DATN_commom.docx
+*.docx
+SKILL_Viet_bao_cao_do_an_ky_thuat_*.md
+REPORT_CHUONG4/
+REPORT_CHAPTER_4_3_TO_4_7.md
+REPORT_AUDIT_CHAPTER_4_3_TO_4_7.md
+REPORT_EVIDENCE_LEDGER.md
+AGENTS.md
