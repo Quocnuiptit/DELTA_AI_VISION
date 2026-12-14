@@ -2,9 +2,9 @@
 
 > **Mới pull repo về? Đọc [HUONG_DAN_CAI_DAT.md](HUONG_DAN_CAI_DAT.md) trước.** Hướng dẫn gồm: cài đặt (Python 3.13, `pc_app\chay.bat`), lấy file model, dùng giao diện vận hành `pc_app/` và xử lý lỗi thường gặp.
 
-Project Windows/VS Code cho nhận diện circle, square, triangle từ webcam. Model mặc định: YOLO11s-seg V7 (`weights/yolo11s_seg_v7.pt`); RF-DETR Seg Small dùng khi chạy với `--model rfdetr`. Task hiện tại hiển thị segmentation mask, bounding box, confidence, centroid và tọa độ pixel `(u, v)` theo ảnh gốc. Chưa chuyển sang tọa độ robot, kết nối STM32 hoặc điều khiển cơ cấu.
+Project Windows/VS Code cho nhận diện circle, square, triangle từ webcam. Model mặc định: YOLO11s-seg (`weights/yolo11s_seg.pt`); RF-DETR Seg Small dùng khi chạy với `--model rfdetr`. Task hiện tại hiển thị segmentation mask, bounding box, confidence, centroid và tọa độ pixel `(u, v)` theo ảnh gốc. Chưa chuyển sang tọa độ robot, kết nối STM32 hoặc điều khiển cơ cấu.
 
-Class ID cố định: `0=circle`, `1=square`, `2=triangle`. Đặt model đã fine-tune tại `weights/yolo11s_seg_v7.pt` (RF-DETR: `weights/checkpoint_best_ema.pth`). Project không tải checkpoint thay thế và không huấn luyện model.
+Class ID cố định: `0=circle`, `1=square`, `2=triangle`. Đặt model đã fine-tune tại `weights/yolo11s_seg.pt` (RF-DETR: `weights/checkpoint_best_ema.pth`). Project không tải checkpoint thay thế và không huấn luyện model.
 
 ## Thiết lập Windows
 
@@ -171,7 +171,7 @@ Các unit test không mở webcam. Để kiểm tra tọa độ bằng camera, �
 
 - `src/camera.py`: mở webcam và đọc frame BGR ở kích thước camera thực.
 - `src/models.py`: chọn model (`--model yolo` mặc định / `rfdetr`) và file tương ứng.
-- `src/yolo_detector.py`: nạp YOLO11s-seg V7 cục bộ, trả detection cùng dạng với RF-DETR.
+- `src/yolo_detector.py`: nạp YOLO11s-seg cục bộ, trả detection cùng dạng với RF-DETR.
 - `src/detector.py`: nạp RF-DETR Seg Small từ checkpoint cục bộ và trả các detection.
 - `src/centroid.py`: tính tâm mask bằng image moments; fallback bbox có nhãn rõ ràng.
 - `src/mask_nms.py`: NMS theo class, ưu tiên mask IoU và dùng bbox IoU khi thiếu mask.

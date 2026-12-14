@@ -1,4 +1,4 @@
-"""Ultralytics YOLO11s-seg inference adapter for the user's V7 checkpoint (weights/yolo11s_seg_v7.pt).
+"""Ultralytics YOLO11s-seg inference adapter for the user's checkpoint (weights/yolo11s_seg.pt).
 
 Same contract as ``detector.ProductDetector``: ``load()`` then ``predict(image_rgb)``
 returning dicts with class_id, class_name, confidence, bbox [x1, y1, x2, y2] in source
@@ -19,7 +19,7 @@ try:
 except ImportError:  # `python src/main.py`
     from detector import CLASS_NAMES
 
-YOLO_IMAGE_SIZE = 384   # training imgsz of yolo11s_seg_v7 (train_args in the checkpoint)
+YOLO_IMAGE_SIZE = 384   # training imgsz of yolo11s_seg (train_args in the checkpoint)
 YOLO_NMS_IOU = 0.7      # Ultralytics' own NMS; the project's class-aware mask_nms runs afterwards
 
 
@@ -48,7 +48,7 @@ class YoloDetector:
         if not self.checkpoint_path.is_file():
             raise FileNotFoundError(
                 f"YOLO checkpoint not found: {self.checkpoint_path}. "
-                "Place the user's file at weights/yolo11s_seg_v7.pt (or run with --model rfdetr).")
+                "Place the user's file at weights/yolo11s_seg.pt (or run with --model rfdetr).")
         if self.checkpoint_path.suffix.lower() == ".pth":
             raise ValueError(f"{self.checkpoint_path.name} looks like an RF-DETR checkpoint: use --model rfdetr")
         # Ultralytics would otherwise pip-install missing packages and probe the Internet at import.

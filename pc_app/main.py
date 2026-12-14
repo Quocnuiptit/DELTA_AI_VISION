@@ -1131,7 +1131,7 @@ def main():
                     help="ten file module AI (khong co .py), co class ModuleAI. Mac dinh ai_delta = code DELTA_AI_VISION "
                          "(thu muc cha cua pc_app); ai_gia = module gia lap")
     ap.add_argument("--model", choices=("yolo", "rfdetr"), default=None,
-                    help="chi voi ai_delta: yolo (mac dinh, weights/yolo11s_seg_v7.pt) hoac "
+                    help="chi voi ai_delta: yolo (mac dinh, weights/yolo11s_seg.pt) hoac "
                          "rfdetr (weights/checkpoint_best_ema.pth)")
     ap.add_argument("--bo-kiem-tra-hieu-chuan", action="store_true",
                     help="KHONG kiem tra hieu chuan tren net ve tam mica (vd net ve da xoa luc bao ve do an); "

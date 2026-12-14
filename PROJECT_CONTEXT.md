@@ -3,7 +3,7 @@
 
 **Project:** DELTA_AI_VISION
 **Application:** Computer Vision for Delta Robot Pick-and-Place
-**AI Model (mặc định từ 2026-12-09):** YOLO11s-Seg V7 (`weights/yolo11s_seg_v7.pt`); RF-DETR Seg Small còn dùng được bằng `--model rfdetr`
+**AI Model (mặc định từ 2026-12-09):** YOLO11s-Seg (`weights/yolo11s_seg.pt`); RF-DETR Seg Small còn dùng được bằng `--model rfdetr`
 **Programming Language:** Python 3.13.9
 **Development Environment:** Windows 11 + Visual Studio Code
 **Camera:** USB Webcam 1080p
@@ -22,7 +22,7 @@
 | Task | Nội dung | Trạng thái | Bằng chứng |
 |---|---|---|---|
 | 1 | Camera (USB, DSHOW, MJPG, yêu cầu 1920×1080 @ 30 FPS) | Xong | `config/camera_config.json` |
-| 2 | Nhận dạng + phân đoạn | Xong. Mặc định YOLO11s-Seg V7 từ 09/12 | `src/yolo_detector.py`, `src/models.py`; so sánh trên CPU: YOLO ~57 ms, RF-DETR ~285 ms/khung (`tools/compare_models.py`) |
+| 2 | Nhận dạng + phân đoạn | Xong. Mặc định YOLO11s-Seg từ 09/12 | `src/yolo_detector.py`, `src/models.py`; so sánh trên CPU: YOLO ~57 ms, RF-DETR ~285 ms/khung (`tools/compare_models.py`) |
 | 3 | Theo dõi, khóa tọa độ pixel | Đã chạy thật trong các phiên gắp | `src/tracking.py`, `config/tracking_config.json`. Ngưỡng riêng circle 0,35 (chỉnh theo RF-DETR) đã bỏ ngày 14/12/2026; cả ba lớp dùng 0,5. Nên ghi track log với YOLO khi chạy thật |
 | 4 | Hiệu chuẩn, Homography | Đã hiệu chuẩn thật bằng các mốc vẽ trên tấm mica | Bản hiện hành 11/12 11:17: 18 điểm fit + 4 điểm kiểm tra; fit RMS 0,85 mm (max 2,03); kiểm tra RMS 1,49 mm (max 1,74). Ống kính: k1/k2 ước lượng từ đường thẳng trên tấm mica (`lens_estimated.json`, không dùng bàn cờ). Vị trí camera đo bằng thước (thị sai, h = 15 mm). Kiểm tra khi khởi động ngày 11/12: OK, lệch 0,2–0,6 mm |
 | 5 | An toàn, quy trình gắp | Đã chạy thật | `src/safety.py`, `src/pick_manager.py`; pipeline 2 lệnh; gắp lại đến khi vùng ROI không còn sản phẩm |

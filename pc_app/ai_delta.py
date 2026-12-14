@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Module AI THAT: boc du an DELTA_AI_VISION (model YOLO11s-seg V7 mac dinh / RF-DETR + tracking + PickManager)
+"""Module AI THAT: boc du an DELTA_AI_VISION (model YOLO11s-seg mac dinh / RF-DETR + tracking + PickManager)
 de giao dien goi duoc. KHONG sua file nao ben DELTA_AI_VISION.
 
 Chay:  python main.py --ai ai_delta      (hoac: chay.bat --ai ai_delta)

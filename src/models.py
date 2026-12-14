@@ -1,6 +1,6 @@
 """Model choice shared by src.main, tools/pick_once.py and pc_app/ai_delta.py.
 
-YOLO11s-seg V7 is the default since 2026-12-09; RF-DETR Seg Small stays available with
+YOLO11s-seg is the default since 2026-12-09; RF-DETR Seg Small stays available with
 ``--model rfdetr``. Both detectors return the same detection dicts.
 """
 
@@ -13,11 +13,11 @@ DEFAULT_MODEL = "yolo"
 MODEL_CHOICES = ("yolo", "rfdetr")
 # Default checkpoint per model, relative to the project root (weights/ is gitignored).
 DEFAULT_CHECKPOINTS = {
-    "yolo": Path("weights") / "yolo11s_seg_v7.pt",
+    "yolo": Path("weights") / "yolo11s_seg.pt",
     "rfdetr": Path("weights") / "checkpoint_best_ema.pth",
 }
 MODEL_LABELS = {
-    "yolo": "YOLO11s-seg V7",
+    "yolo": "YOLO11s-seg",
     "rfdetr": "RF-DETR Seg Small",
 }
 

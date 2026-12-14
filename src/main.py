@@ -1,4 +1,4 @@
-"""Run webcam inference with the local model (YOLO11s-seg V7 by default, RF-DETR Seg Small
+"""Run webcam inference with the local model (YOLO11s-seg by default, RF-DETR Seg Small
 with ``--model rfdetr``), Task 3 pixel tracking and, optionally, the pick workflow (``--robot dry-run`` / ``--robot serial``).
 
 Without ``--robot`` only pixel coordinates (u, v) are produced and nothing is sent.
@@ -186,9 +186,9 @@ class CalibrationChecker:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Webcam product detection (YOLO11s-seg V7 or RF-DETR)")
+    parser = argparse.ArgumentParser(description="Webcam product detection (YOLO11s-seg or RF-DETR)")
     parser.add_argument("--model", choices=MODEL_CHOICES, default=DEFAULT_MODEL,
-                        help="yolo (default): weights/yolo11s_seg_v7.pt; rfdetr: weights/checkpoint_best_ema.pth")
+                        help="yolo (default): weights/yolo11s_seg.pt; rfdetr: weights/checkpoint_best_ema.pth")
     parser.add_argument("--checkpoint", type=Path, default=None, help="default: the file of --model")
     parser.add_argument("--camera-config", type=Path, default=PROJECT_ROOT / "config" / "camera_config.json")
     parser.add_argument("--confidence", type=float, default=0.5, help="Confidence threshold (0..1)")

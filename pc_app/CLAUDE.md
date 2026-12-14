@@ -7,7 +7,7 @@
 ```powershell
 .\chay.bat                    # double-click entry point: first run creates ..\.venv with `py -3.13`, installs requirements_ai.txt + requirements.txt (marker ..\.venv\.da_cai_pc_app_v2); runs main.py --fullscreen
 .\chay.bat --ai ai_gia        # same, with the simulated AI module (no model/camera needed)
-.\chay.bat --model rfdetr     # real AI with RF-DETR instead of the default YOLO11s-seg V7
+.\chay.bat --model rfdetr     # real AI with RF-DETR instead of the default YOLO11s-seg
 ..\.venv\Scripts\python main.py                 # windowed; default module ai_delta
 ..\.venv\Scripts\python main.py --ai ai_gia --fullscreen   # Esc leaves fullscreen
 ..\.venv\Scripts\python ai_gia.py               # run the fake module alone in a cv2 window (s=START, x=STOP, h=HOME, q=quit)

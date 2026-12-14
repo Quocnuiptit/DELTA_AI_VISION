@@ -41,7 +41,7 @@ File model không đưa lên git. Xin file từ người giữ model, rồi ché
 
 | Model | File | Khi nào dùng |
 |---|---|---|
-| **YOLO11s-seg V7** (mặc định) | `weights\yolo11s_seg_v7.pt` (~20 MB) | Luôn luôn, mọi chương trình dùng file này |
+| **YOLO11s-seg** (mặc định) | `weights\yolo11s_seg.pt` (~20 MB) | Luôn luôn, mọi chương trình dùng file này |
 | RF-DETR Seg Small (dự phòng) | `weights\checkpoint_best_ema.pth` (~134 MB) | Chỉ khi chạy với `--model rfdetr` |
 
 Chỉ cần file YOLO là chạy được. Code không bao giờ tự tải model khác về.
@@ -173,7 +173,7 @@ Các thông số chính (sửa trong file, không cần sửa code):
 |---|---|
 | `chay.bat` báo không tạo được `.venv` | Chưa cài Python 3.13 hoặc thiếu py launcher. Cài lại Python 3.13 từ python.org, tick "py launcher" |
 | Cài thư viện báo lỗi SSL hoặc timeout | Kiểm tra mạng. Xoá `.venv` rồi chạy lại `chay.bat` |
-| "Chưa có file model …" | Chép model vào `weights\yolo11s_seg_v7.pt` (mục 3) |
+| "Chưa có file model …" | Chép model vào `weights\yolo11s_seg.pt` (mục 3) |
 | Báo lỗi mở cổng COMx | Cắm lại board thì số COM có thể đổi (ví dụ COM4 → COM3). Bấm **Làm mới** rồi chọn lại |
 | Không thấy cổng COM nào | Thử cáp USB khác (cáp chỉ sạc không truyền dữ liệu), cài driver USB-UART (mục 1) |
 | Hình đen hoặc sai camera | Đổi số **Camera**. Laptop có webcam sẵn thì camera robot thường là 1, không phải 0. Cắm lại USB có thể làm đổi số. Hình vẫn đen thì thử cổng USB khác |

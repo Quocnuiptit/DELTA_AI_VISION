@@ -43,7 +43,7 @@ def _text(canvas: np.ndarray, text: str, org: tuple[int, int], color: tuple[int,
 class Visualizer:
     """Draw detections over the original BGR frame without changing its size."""
 
-    def __init__(self, model_label: str = "YOLO11s-seg V7") -> None:
+    def __init__(self, model_label: str = "YOLO11s-seg") -> None:
         self.model_label = model_label
         self.show_masks = True
         self.show_boxes = True

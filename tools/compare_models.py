@@ -1,4 +1,4 @@
-"""Compare YOLO11s-seg V7 and RF-DETR on saved frames (no webcam, no robot).
+"""Compare YOLO11s-seg and RF-DETR on saved frames (no webcam, no robot).
 
     python tools/compare_models.py                                # raw frames calibration/frame_*.png
     python tools/compare_models.py logs/a.jpg logs/b.png --confidence 0.35

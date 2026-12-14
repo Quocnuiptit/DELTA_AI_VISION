@@ -9,7 +9,7 @@ Windows webcam vision for a delta robot: a segmentation model fine-tuned by the 
 Hard constraints from the README:
 - Class IDs are fixed: `0=circle`, `1=square`, `2=triangle` (`CLASS_NAMES` in [src/detector.py](src/detector.py)).
 - Two detectors, chosen by `--model` ([src/models.py](src/models.py)):
-  - `yolo` (default since 2026-12-09): Ultralytics YOLO11s-seg V7 at `weights/yolo11s_seg_v7.pt`, via [src/yolo_detector.py](src/yolo_detector.py). `ultralytics==8.4.231` is the version that trained it.
+  - `yolo` (default since 2026-12-09): Ultralytics YOLO11s-seg at `weights/yolo11s_seg.pt`, via [src/yolo_detector.py](src/yolo_detector.py). `ultralytics==8.4.231` is the version that trained it.
   - `rfdetr`: RF-DETR Seg Small at `weights/checkpoint_best_ema.pth`, via [src/detector.py](src/detector.py).
 
   The weights are the user's files only (gitignored). Never download substitute or pretrained weights, and never train. `pretrain_weights` is pointed at the local RF-DETR file on purpose, so RF-DETR cannot fall back to a download. `YoloDetector.load()` sets `YOLO_AUTOINSTALL=false` and `YOLO_OFFLINE=true`, so Ultralytics neither pip-installs nor goes online. Both detectors return the same detection dicts, so everything downstream is model-independent. The tracking thresholds in `config/tracking_config.json` were tuned on RF-DETR scores; check them against YOLO track logs before changing anything.

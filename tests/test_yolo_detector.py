@@ -102,7 +102,7 @@ class ModelChoiceTests(unittest.TestCase):
         self.assertEqual(DEFAULT_MODEL, "yolo")
         self.assertEqual(set(MODEL_CHOICES), {"yolo", "rfdetr"})
         root = Path("/repo")
-        self.assertEqual(default_checkpoint("yolo", root), root / "weights" / "yolo11s_seg_v7.pt")
+        self.assertEqual(default_checkpoint("yolo", root), root / "weights" / "yolo11s_seg.pt")
         self.assertEqual(default_checkpoint("rfdetr", root), root / "weights" / "checkpoint_best_ema.pth")
 
     def test_factory(self):

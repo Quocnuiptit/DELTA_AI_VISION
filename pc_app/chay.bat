@@ -1,7 +1,7 @@
 @echo off
 rem Bam dup = chay giao dien pc_app. Module AI that (ai_delta) dung code o thu muc cha (repo DELTA_AI_VISION).
 rem Gia lap khong can model/camera:  chay.bat --ai ai_gia      Cua so thuong: bo --fullscreen trong dong cuoi.
-rem Model: YOLO11s-seg V7 mac dinh (weights\yolo11s_seg_v7.pt). RF-DETR: chay.bat --model rfdetr
+rem Model: YOLO11s-seg mac dinh (weights\yolo11s_seg.pt). RF-DETR: chay.bat --model rfdetr
 rem Lan dau: tao ..\.venv (Python 3.13) va cai requirements_ai.txt + requirements.txt (~1 GB, can Internet).
 rem Doi danh sach thu vien -> doi ten file danh dau .da_cai_pc_app_vN de may da cai tu cai bo sung.
 cd /d "%~dp0"
@@ -29,8 +29,8 @@ if not exist "..\.venv\.da_cai_pc_app_v2" (
   echo ok> "..\.venv\.da_cai_pc_app_v2"
 )
 
-if not exist "..\weights\yolo11s_seg_v7.pt" (
-  echo CANH BAO: chua co ..\weights\yolo11s_seg_v7.pt ^(xin file model tu nhom^).
+if not exist "..\weights\yolo11s_seg.pt" (
+  echo CANH BAO: chua co ..\weights\yolo11s_seg.pt ^(xin file model tu nhom^).
   echo           Van chay thu duoc giao dien gia lap: chay.bat --ai ai_gia
 )
 
