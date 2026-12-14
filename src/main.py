@@ -1,5 +1,5 @@
-"""Run webcam inference with the local RF-DETR V6 checkpoint, Task 3 pixel tracking and,
-optionally, the pick workflow (``--robot dry-run`` / ``--robot serial``).
+"""Run webcam inference with the local model (YOLO11s-seg V7 by default, RF-DETR Seg Small
+with ``--model rfdetr``), Task 3 pixel tracking and, optionally, the pick workflow (``--robot dry-run`` / ``--robot serial``).
 
 Without ``--robot`` only pixel coordinates (u, v) are produced and nothing is sent.
 With ``--robot`` commands start only on key P (one pick) or after key A (auto mode);
@@ -25,7 +25,7 @@ try:
                               check_mapping, load_reference)
     from .camera import CameraConfig, USBCamera
     from .centroid import add_centroids
-    from .detector import ProductDetector
+    from .models import DEFAULT_MODEL, MODEL_CHOICES, MODEL_LABELS, create_detector, default_checkpoint
     from .display import open_window, show_fitted
     from .mask_nms import mask_nms
     from .robot_session import RobotSession, RobotSessionError, build_session
@@ -38,7 +38,7 @@ except ImportError:  # Support `python src/main.py` as well as `python -m src.ma
                              check_mapping, load_reference)
     from camera import CameraConfig, USBCamera
     from centroid import add_centroids
-    from detector import ProductDetector
+    from models import DEFAULT_MODEL, MODEL_CHOICES, MODEL_LABELS, create_detector, default_checkpoint
     from display import open_window, show_fitted
     from mask_nms import mask_nms
     from robot_session import RobotSession, RobotSessionError, build_session
@@ -49,8 +49,7 @@ except ImportError:  # Support `python src/main.py` as well as `python -m src.ma
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_CHECKPOINT = PROJECT_ROOT / "weights" / "checkpoint_best_ema.pth"
-WINDOW_NAME = "DELTA_AI_VISION - RF-DETR V6"
+WINDOW_NAME = "DELTA_AI_VISION"
 SCENE_SHIFT_SHOW_SECONDS = 10.0  # How long the on-screen "scene shift" warning stays.
 TRACK_LOG_FIELDS = [
     "time_s", "inference_index", "inference_ms", "postprocess_ms", "detections",
@@ -187,8 +186,10 @@ class CalibrationChecker:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="RF-DETR V6 webcam product detection")
-    parser.add_argument("--checkpoint", type=Path, default=DEFAULT_CHECKPOINT)
+    parser = argparse.ArgumentParser(description="Webcam product detection (YOLO11s-seg V7 or RF-DETR)")
+    parser.add_argument("--model", choices=MODEL_CHOICES, default=DEFAULT_MODEL,
+                        help="yolo (default): weights/yolo11s_seg_v7.pt; rfdetr: weights/checkpoint_best_ema.pth")
+    parser.add_argument("--checkpoint", type=Path, default=None, help="default: the file of --model")
     parser.add_argument("--camera-config", type=Path, default=PROJECT_ROOT / "config" / "camera_config.json")
     parser.add_argument("--confidence", type=float, default=0.5, help="Confidence threshold (0..1)")
     parser.add_argument("--nms-iou", type=float, default=0.55, help="Class-aware mask/box NMS IoU threshold")
@@ -211,10 +212,12 @@ def main() -> int:
                         help="Lens intrinsics (default: the file named inside the calibration)")
     args = parser.parse_args()
 
-    checkpoint = _resolve(args.checkpoint)
+    checkpoint = default_checkpoint(args.model, PROJECT_ROOT) if args.checkpoint is None else _resolve(args.checkpoint)
     if not checkpoint.is_file():
         print(f"Checkpoint not found: {checkpoint}")
-        print("Copy the user's V6 checkpoint to weights/checkpoint_best_ema.pth; no alternate weights are downloaded.")
+        print(f"Copy the user's {MODEL_LABELS[args.model]} file there (see HUONG_DAN_CAI_DAT.md); "
+              "no alternate weights are downloaded. Other model: --model "
+              + ("rfdetr" if args.model == "yolo" else "yolo"))
         return 2
 
     camera: USBCamera | None = None
@@ -257,9 +260,9 @@ def main() -> int:
         # thread from now on and must not be queried concurrently.
         camera_info = camera.get_camera_info()
         print("Camera opened:", camera_info)
-        detector = ProductDetector(checkpoint, confidence_threshold=args.confidence).load()
-        print(f"RF-DETR Seg Small V6 loaded from: {checkpoint}")
-        visualizer = Visualizer()
+        detector = create_detector(args.model, checkpoint, args.confidence).load()
+        print(f"{MODEL_LABELS[args.model]} loaded from: {checkpoint}")
+        visualizer = Visualizer(MODEL_LABELS[args.model])
 
         def analyse(image_bgr: Any) -> dict[str, Any]:
             """Heavy, stateless part (inference thread): model + NMS + centroids + exclusion."""

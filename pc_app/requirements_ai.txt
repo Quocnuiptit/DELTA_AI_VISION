@@ -63,3 +63,13 @@ typing_extensions==4.16.0
 typing_inspection==0.4.5
 tzdata==2026.6
 urllib3==2.8.0
+# Model YOLO11s-seg V7 (mac dinh tu 2026-12-09; dung ban ultralytics da huan luyen model)
+ultralytics==8.4.231
+ultralytics-platform==0.1.145
+ultralytics-thop==2.2.5
+polars==2.2.0
+polars-runtime-32==2.2.0
+psutil==7.2.2
+httpcore==1.0.9
+httpx==0.29.0
+nvidia-ml-py==13.615.71

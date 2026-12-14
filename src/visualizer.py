@@ -1,4 +1,4 @@
-"""OpenCV visualization for RF-DETR masks, boxes, pixel centroids, tracks and timings."""
+"""OpenCV visualization for segmentation masks, boxes, pixel centroids, tracks and timings."""
 
 from __future__ import annotations
 
@@ -43,7 +43,8 @@ def _text(canvas: np.ndarray, text: str, org: tuple[int, int], color: tuple[int,
 class Visualizer:
     """Draw detections over the original BGR frame without changing its size."""
 
-    def __init__(self) -> None:
+    def __init__(self, model_label: str = "YOLO11s-seg V7") -> None:
+        self.model_label = model_label
         self.show_masks = True
         self.show_boxes = True
         self.show_centroids = True
@@ -124,7 +125,7 @@ class Visualizer:
         lines = [
             "DELTA AI VISION - TASK 2",
             f"Camera: {width}x{height}",
-            "Model: RF-DETR Seg Small V6 (384)",
+            f"Model: {self.model_label} (384)",
             f"Detected Objects: {len(detections)}",
             f"FPS: {fps:.1f}    Inference: {inference_ms:.1f} ms",
         ]
@@ -197,7 +198,7 @@ class Visualizer:
         post = f"{processing_ms:.1f} ms" if processing_ms is not None else "n/a"
         lines = [
             "DELTA AI VISION - tracking (pixel coordinates)",
-            f"Camera: {width}x{height}   Model: RF-DETR Seg Small V6 (384)",
+            f"Camera: {width}x{height}   Model: {self.model_label} (384)",
             f"Inference FPS: {fps:.2f}   Inference: {inference_ms:.1f} ms   Post-process: {post}",
             f"Detections: {len(detections)}   Tracks: LOCKED {counts['LOCKED']}  "
             f"CONFIRMING {counts['DETECTED'] + counts['CONFIRMING']}  LOST {counts['LOST']}  "

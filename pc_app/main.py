@@ -1107,6 +1107,9 @@ def main():
     ap.add_argument("--ai", default="ai_delta",
                     help="ten file module AI (khong co .py), co class ModuleAI. Mac dinh ai_delta = code DELTA_AI_VISION "
                          "(thu muc cha cua pc_app); ai_gia = module gia lap")
+    ap.add_argument("--model", choices=("yolo", "rfdetr"), default=None,
+                    help="chi voi ai_delta: yolo (mac dinh, weights/yolo11s_seg_v7.pt) hoac "
+                         "rfdetr (weights/checkpoint_best_ema.pth)")
     ap.add_argument("--bo-kiem-tra-hieu-chuan", action="store_true",
                     help="KHONG kiem tra hieu chuan tren net ve tam mica (vd net ve da xoa luc bao ve do an); "
                          "robot gap theo ban hieu chuan dang luu ma khong xac nhan")
@@ -1114,7 +1117,13 @@ def main():
 
     sys.path.insert(0, HERE)
     lop = importlib.import_module(args.ai).ModuleAI
+    if args.model:
+        if not hasattr(lop, "model"):
+            ap.error("--model chỉ dùng với module ai_delta")
+        lop.model = args.model
     ten = getattr(lop, "ten", args.ai)
+    if getattr(lop, "model", None):
+        ten += " – model " + lop.model
     if args.bo_kiem_tra_hieu_chuan:
         lop.kiem_tra_hieu_chuan = False
         ten += " – KHÔNG kiểm tra hiệu chuẩn"

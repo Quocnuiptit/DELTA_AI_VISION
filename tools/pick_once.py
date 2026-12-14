@@ -27,7 +27,7 @@ import cv2
 from src.calib_check import CheckSettings, check_mapping, load_reference
 from src.camera import CameraConfig, USBCamera
 from src.centroid import add_centroids
-from src.detector import ProductDetector
+from src.models import DEFAULT_MODEL, MODEL_CHOICES, MODEL_LABELS, create_detector, default_checkpoint
 from src.exclusion import load_exclusion
 from src.mask_nms import mask_nms
 from src.robot_session import RobotSessionError, build_session
@@ -53,7 +53,8 @@ def main() -> int:
     ap.add_argument("--yes", action="store_true", help="required: allow ONE real command to the robot")
     ap.add_argument("--confidence", type=float, default=0.35)
     ap.add_argument("--nms-iou", type=float, default=0.55)
-    ap.add_argument("--checkpoint", type=Path, default=Path("weights/checkpoint_best_ema.pth"))
+    ap.add_argument("--model", choices=MODEL_CHOICES, default=DEFAULT_MODEL, help="yolo (default) or rfdetr")
+    ap.add_argument("--checkpoint", type=Path, default=None, help="default: the file of --model")
     ap.add_argument("--max-seconds", type=float, default=90.0, help="give up if nothing was sent by then")
     ap.add_argument("--quiet-s", type=float, default=6.0, help="robot silent this long = boot/HOME finished")
     ap.add_argument("--watch-s", type=float, default=30.0, help="max time to watch after sending")
@@ -64,9 +65,9 @@ def main() -> int:
         print("This moves the REAL robot. Re-run with --yes when the work area is clear.")
         return 2
 
-    checkpoint = resolve(args.checkpoint)
-    detector = ProductDetector(checkpoint, confidence_threshold=args.confidence).load()
-    print("model loaded")
+    checkpoint = default_checkpoint(args.model, PROJECT_ROOT) if args.checkpoint is None else resolve(args.checkpoint)
+    detector = create_detector(args.model, checkpoint, args.confidence).load()
+    print(f"model loaded: {MODEL_LABELS[args.model]} ({checkpoint.name})")
     tracker = ObjectTracker(load_tracking_config(resolve("config/tracking_config.json")))
     exclusion = load_exclusion(resolve("config/effector_exclusion.json"))
     print("effector exclusion:", "ON" if exclusion else "none")
@@ -94,7 +95,7 @@ def main() -> int:
         camera.release()
         print(exc)
         return 3
-    vis = Visualizer()
+    vis = Visualizer(MODEL_LABELS[args.model])
     if not args.skip_calib_check:
         time.sleep(1.5)                                       # auto-exposure
         ok, frame = camera.read()

@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
-"""Module AI THAT: boc du an DELTA_AI_VISION (RF-DETR + tracking + PickManager)
+"""Module AI THAT: boc du an DELTA_AI_VISION (model YOLO11s-seg V7 mac dinh / RF-DETR + tracking + PickManager)
 de giao dien goi duoc. KHONG sua file nao ben DELTA_AI_VISION.
 
 Chay:  python main.py --ai ai_delta      (hoac: chay.bat --ai ai_delta)
+       chay.bat --model rfdetr           dung RF-DETR thay YOLO (mac dinh: src/models.py DEFAULT_MODEL)
 
 Giao dien goi 4 ham (deu trong luong AI):
-    xu_ly()            -> (anh, chuoi)  1 vong pipeline: chup -> RF-DETR -> tracking -> PickManager
+    xu_ly()            -> (anh, chuoi)  1 vong pipeline: chup -> model -> tracking -> PickManager
                           anh  : anh da ve mask/ID/toa do (giong cua so cv2)
                           chuoi: lenh PickManager muon gui STM32, vd "TRON 21.3 57"
     lenh(ten)          HOME khi ket noi/ngat ket noi, hoac HOME / START / STOP tu nut (mach hoac giao dien)
@@ -45,6 +46,10 @@ HERE = Path(__file__).resolve().parent
 DELTA = Path(os.environ.get("DELTA_AI_VISION", HERE.parent)).resolve()
 if str(DELTA) not in sys.path:
     sys.path.insert(0, str(DELTA))
+try:
+    from src.models import DEFAULT_MODEL, MODEL_LABELS, create_detector, default_checkpoint
+except ImportError:      # thieu code AI -> ModuleAI.__init__ bao loi ro rang tren giao dien
+    DEFAULT_MODEL, MODEL_LABELS = "yolo", {}
 
 
 def _doc_protocol():
@@ -96,7 +101,8 @@ HIEN_MOC_S = 15.0         # ve moc tren anh bao lau sau moi lan kiem tra
 
 
 class ModuleAI:
-    ten = "DELTA_AI_VISION (RF-DETR)"
+    ten = "DELTA_AI_VISION"
+    model = DEFAULT_MODEL           # main.py --model yolo|rfdetr dat lai truoc khi tao
     kiem_tra_hieu_chuan = True      # main.py --bo-kiem-tra-hieu-chuan dat False
     ket_thuc_dong = _PROTO.get("line_ending") or "\n"      # giao dien gui moi dong kem ky tu nay (firmware: CR)
     cho_ack_s = float(_PROTO.get("ack_timeout_s") or 2.0)   # hang doi gui cua giao dien cho ACK toi da chung nay
@@ -105,12 +111,13 @@ class ModuleAI:
         if not (DELTA / "src" / "detector.py").is_file():
             raise FileNotFoundError("Không thấy code AI ở %s. pc_app phải nằm trong repo DELTA_AI_VISION "
                                     "(hoặc đặt biến môi trường DELTA_AI_VISION)." % DELTA)
-        if not (DELTA / "weights" / "checkpoint_best_ema.pth").is_file():
+        file_model = default_checkpoint(self.model, DELTA)
+        if not file_model.is_file():
             raise FileNotFoundError("Chưa có file model %s (không có trên git, xin file từ nhóm - xem "
-                                    "HUONG_DAN_CAI_DAT.md). Chạy thử không cần model: chay.bat --ai ai_gia"
-                                    % (DELTA / "weights" / "checkpoint_best_ema.pth"))
+                                    "HUONG_DAN_CAI_DAT.md). Model khác: chay.bat --model %s. "
+                                    "Chạy thử không cần model: chay.bat --ai ai_gia"
+                                    % (file_model, "rfdetr" if self.model == "yolo" else "yolo"))
         from src.camera import CameraConfig, USBCamera
-        from src.detector import ProductDetector
         from src.exclusion import load_exclusion
         from src.robot_session import RobotSessionError, build_session
         from src.tracking import ObjectTracker, load_tracking_config
@@ -159,15 +166,15 @@ class ModuleAI:
             cam_cfg = json.load(f)
         cam_cfg["camera_index"] = cam_index                   # camera chon tren giao dien
         self.camera = USBCamera(CameraConfig(**cam_cfg)).open()
-        self.detector = ProductDetector(DELTA / "weights" / "checkpoint_best_ema.pth",
-                                        confidence_threshold=nguong).load()
-        self.visualizer = Visualizer()
+        self.detector = create_detector(self.model, file_model, nguong).load()
+        self.visualizer = Visualizer(MODEL_LABELS[self.model])
         self.fps = 0.0
         self.t_truoc = None
         if self.session is not None:
             self.session.start_time = perf_counter()
-        print("ai_delta: camera %s, nguong %.2f, robot: %s" % (
-            self.camera.get_camera_info(), nguong, "co" if self.session else "KHONG"))
+        print("ai_delta: model %s (%s), camera %s, nguong %.2f, robot: %s" % (
+            MODEL_LABELS[self.model], file_model.name, self.camera.get_camera_info(), nguong,
+            "co" if self.session else "KHONG"))
 
     # ---------------- giao dien goi ----------------
     def xu_ly(self):

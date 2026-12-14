@@ -103,12 +103,12 @@ def draw_points(view: np.ndarray, points: list[CalibrationPoint]) -> None:
 
 def build_pipeline(args):
     from src.centroid import add_centroids
-    from src.detector import ProductDetector
+    from src.models import create_detector, default_checkpoint
     from src.mask_nms import mask_nms
     from src.tracking import ObjectTracker, load_tracking_config
 
-    checkpoint = resolve(args.checkpoint)
-    detector = ProductDetector(checkpoint, confidence_threshold=args.confidence).load()
+    checkpoint = default_checkpoint(args.model, PROJECT_ROOT) if args.checkpoint is None else resolve(args.checkpoint)
+    detector = create_detector(args.model, checkpoint, args.confidence).load()
     tracker = ObjectTracker(load_tracking_config(resolve("config/tracking_config.json")))
 
     def run(frame, t):
@@ -127,7 +127,8 @@ def main() -> int:
     ap.add_argument("--out", type=Path, default=Path("calibration/points.json"))
     ap.add_argument("--refine", action="store_true", help="click mode: snap to a sub-pixel corner")
     ap.add_argument("--refine-px", type=int, default=8)
-    ap.add_argument("--checkpoint", type=Path, default=Path("weights/checkpoint_best_ema.pth"))
+    ap.add_argument("--model", choices=("yolo", "rfdetr"), default="yolo", help="product mode detector")
+    ap.add_argument("--checkpoint", type=Path, default=None, help="default: the file of --model")
     ap.add_argument("--confidence", type=float, default=0.35)
     ap.add_argument("--camera-config", type=Path, default=Path("config/camera_config.json"))
     args = ap.parse_args()

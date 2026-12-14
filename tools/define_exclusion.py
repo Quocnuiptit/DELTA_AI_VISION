@@ -16,7 +16,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-from _common import fit_window, help_box, open_camera, resolve
+from _common import PROJECT_ROOT, fit_window, help_box, open_camera, resolve
 
 import cv2
 import numpy as np
@@ -28,10 +28,10 @@ WINDOW = "Define effector exclusion"
 
 def auto_polygons(frame: np.ndarray, confidence: float, dilate_px: int = 20) -> list[list[list[float]]]:
     from src.centroid import add_centroids
-    from src.detector import ProductDetector
+    from src.models import DEFAULT_MODEL, create_detector, default_checkpoint
     from src.mask_nms import mask_nms
 
-    det = ProductDetector(resolve("weights/checkpoint_best_ema.pth"), confidence_threshold=confidence).load()
+    det = create_detector(DEFAULT_MODEL, default_checkpoint(DEFAULT_MODEL, PROJECT_ROOT), confidence).load()
     dets = add_centroids(mask_nms(det.predict(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)), 0.55), frame.shape[:2])
     m = np.zeros(frame.shape[:2], np.uint8)
     for d in dets:
