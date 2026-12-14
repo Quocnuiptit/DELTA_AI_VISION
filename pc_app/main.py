@@ -43,9 +43,9 @@ from math import isfinite
 
 from PySide6.QtCore import QThread, QTimer, Qt, Signal
 from PySide6.QtGui import QFont, QImage, QKeySequence, QPixmap, QShortcut
-from PySide6.QtWidgets import (QApplication, QComboBox, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
-                               QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QSizePolicy,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
+                               QMainWindow, QMessageBox, QPlainTextEdit, QPushButton, QScrollArea,
+                               QSizePolicy, QSplitter, QVBoxLayout, QWidget)
 
 from camera_preview import CameraPreview
 
@@ -229,7 +229,6 @@ class MainWindow(QMainWindow):
     def __init__(self, lop_ai, ten_ai):
         super().__init__()
         self.setWindowTitle("Delta Sorter – Giám sát và điều khiển")
-        self.resize(1280, 800)
         self.lop_ai = lop_ai
         self.ket_thuc = getattr(lop_ai, "ket_thuc_dong", "\n")     # ky tu cuoi moi dong gui STM32
         # HANG DOI LENH: moi muc {"dong", "tu" (giao_dien / ai / mach)}; moi lan chi 1 muc "dang cho ACK".
@@ -272,6 +271,7 @@ class MainWindow(QMainWindow):
                              "a", encoding="utf-8")
 
         self._dung_giao_dien(ten_ai)
+        self._kich_thuoc_ban_dau()
         self.lam_moi_cong()
         self.ghi("Khởi động, module AI: %s, kết thúc dòng gửi STM32: %s. Chọn cổng, camera, baud rồi bấm Kết nối."
                  % (ten_ai, {"\n": "LF", "\r": "CR", "\r\n": "CRLF"}.get(self.ket_thuc, repr(self.ket_thuc))))
@@ -301,7 +301,7 @@ class MainWindow(QMainWindow):
         v.addWidget(grpKetNoi)
 
         # anh camera | (trang thai + bo dem)
-        tren = QHBoxLayout()
+        khoi_tren = QWidget(); tren = QHBoxLayout(khoi_tren); tren.setContentsMargins(0, 0, 0, 0)
         khung_anh = QGroupBox("CAMERA")
         va = QVBoxLayout(khung_anh)
         self.lblCamera = QLabel("Chưa kết nối"); self.lblCamera.setAlignment(Qt.AlignCenter)
@@ -416,22 +416,32 @@ class MainWindow(QMainWindow):
         """)
         dem.addWidget(self.btnDatLaiBoDem, 4, 0, 1, len(HINH))
         vp.addWidget(grpSanPham, 1)
-        tren.addWidget(phai, 1)
+        # cot phai dat trong vung cuon: man hinh thap thi hien thanh cuon doc thay vi ep cac dong
+        # chong len nhau (nhan co chieu cao co dinh + nut co chieu cao toi thieu khong the co lai)
+        cuon_phai = QScrollArea(); cuon_phai.setWidget(phai); cuon_phai.setWidgetResizable(True)
+        cuon_phai.setFrameShape(QFrame.NoFrame)
+        cuon_phai.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        cuon_phai.setMinimumWidth(phai.minimumSizeHint().width()
+                                  + cuon_phai.verticalScrollBar().sizeHint().width() + 4)
+        tren.addWidget(cuon_phai, 1)
 
         # nhat ky
         grpNhatKy = QGroupBox("NHẬT KÝ LỆNH, ACK VÀ LỖI")
         vn = QVBoxLayout(grpNhatKy)
         self.txtNhatKy = QPlainTextEdit(); self.txtNhatKy.setReadOnly(True)
         self.txtNhatKy.setMaximumBlockCount(5000)
-        self.txtNhatKy.setMinimumHeight(160)
+        self.txtNhatKy.setMinimumHeight(70)
         self.txtNhatKy.setFont(QFont("Consolas", 10))
         self.btnXoaNhatKy = QPushButton("Xoá màn hình nhật ký")
         vn.addWidget(self.txtNhatKy); vn.addWidget(self.btnXoaNhatKy, 0, Qt.AlignRight)
 
-        doc = QVBoxLayout()
-        doc.addLayout(tren, 2)
-        doc.addWidget(grpNhatKy, 1)
-        v.addLayout(doc, 1)
+        # khoi tren | nhat ky: thanh keo doc, nguoi van hanh keo de doi ti le; khong cho thu mat han phan nao
+        tach = QSplitter(Qt.Vertical)
+        tach.addWidget(khoi_tren); tach.addWidget(grpNhatKy)
+        tach.setChildrenCollapsible(False)
+        tach.setStretchFactor(0, 3); tach.setStretchFactor(1, 1)
+        tach.setSizes([600, 200])
+        v.addWidget(tach, 1)
         self.statusBar()
 
         # noi nut voi ham
@@ -1073,6 +1083,19 @@ class MainWindow(QMainWindow):
         if self.pixmap is not None:
             self.lblCamera.setPixmap(self.pixmap.scaled(self.lblCamera.size(), Qt.KeepAspectRatio,
                                                         Qt.SmoothTransformation))
+
+    def _kich_thuoc_ban_dau(self):
+        """Cua so ban dau 1280x800 nhung khong vuot vung lam viec cua man hinh (tru thanh tac vu),
+        de che do cua so thuong van thay duoc phan nhat ky."""
+        man_hinh = self.screen() or QApplication.primaryScreen()
+        if man_hinh is None:
+            self.resize(1280, 800)
+            return
+        vung = man_hinh.availableGeometry()
+        rong = min(1280, int(vung.width() * 0.95))
+        cao = min(800, int(vung.height() * 0.90))    # chua cho thanh tieu de cua so
+        self.resize(rong, cao)
+        self.move(vung.x() + (vung.width() - rong) // 2, vung.y() + max(0, (vung.height() - cao) // 2 - 15))
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
