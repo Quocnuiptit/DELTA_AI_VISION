@@ -38,3 +38,7 @@ REPORT_CHAPTER_4_3_TO_4_7.md
 REPORT_AUDIT_CHAPTER_4_3_TO_4_7.md
 REPORT_EVIDENCE_LEDGER.md
 AGENTS.md
+# Ban PDF cua bao cao, anh dung trong bao cao va ban nen du phong: chi giu tren may
+*.pdf
+image/
+pc_app.zip
